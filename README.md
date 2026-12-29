@@ -44,19 +44,27 @@ the beats until the shift.
 The illustrated main menu offers Continue and a Journey Map; click an option
 or use Tab/arrows and Enter. On the map, click an unlocked level and choose
 Start, or use the arrow keys and Enter; Escape returns to the menu. Levels
-unlock in order, and the highest unlocked level is saved in browser storage so
-cleared workshops remain replayable.
+unlock in order. Browser storage remembers completed levels, each level's best
+score, and earned badges, and the Journey Map shows that saved progress. Existing
+highest-unlocked-level saves are migrated automatically.
+
+Scores start at 1,000 points, add 100 for each on-beat move and up to 600 points
+for a quick clear, and subtract 200 points per cart collision; scores cannot
+fall below zero. Clearing each level earns its badge. A cart-free Level 3 clear
+earns an extra badge, and clearing all four levels earns the Master Restorer
+badge.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
 wet plaster. Cover enough sections to begin smoothing; retrace most wet areas
 with a steady pass to reset the surface. Use Enter or Space to start, Escape to
-pause/resume during a level, and the prompts on terminal screens to continue or
-return to the main menu.
-
-Press Enter or Space on a victory screen to advance; after Level 3, the prompt
-replays the final level.
+pause/resume during a level, and the buttons on terminal screens to
+continue/replay, retry, or return to the main menu. On victory, Enter or Space
+continues (or replays Level 4), R retries, and Escape or M returns to the menu.
+On failure, Enter, Space, or R retries; Escape or M returns to the menu.
 
 Add additional game rules to the `playing` state's `update(deltaTime)` function.
-The engine also exposes `gameEngine.victory()` and `gameEngine.failure()` for
-gameplay outcomes; the current state is available as `gameEngine.state`.
+The engine exposes `gameEngine.victory()` and
+`gameEngine.failure(reason)` for gameplay outcomes; failure uses a level-specific
+explanation when no reason is supplied. The current state and saved progress
+are available through `gameEngine.state` and `gameEngine.progress`.

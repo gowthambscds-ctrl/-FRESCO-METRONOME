@@ -54,8 +54,23 @@ const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
 const PLASTER_SPREAD_TARGET = 26;
 const PLASTER_SMOOTH_RATIO = 0.75;
-const PROGRESS_STORAGE_KEY = "fresco-metronome-unlocked-level";
+const PROGRESS_STORAGE_KEY = "fresco-metronome-progress-v2";
+const LEGACY_PROGRESS_STORAGE_KEY = "fresco-metronome-unlocked-level";
 const LEVEL_COUNT = Object.keys(LEVELS).length;
+const ACHIEVEMENTS = {
+  "first-restoration": "First Restoration",
+  "bridge-builder": "Bridge Builder",
+  "vault-runner": "Vault Runner",
+  "cart-free": "Cart-Free Crossing",
+  "cadence-keeper": "Cadence Keeper",
+  "master-restorer": "Master Restorer"
+};
+const LEVEL_CLEAR_ACHIEVEMENT = {
+  1: "first-restoration",
+  2: "bridge-builder",
+  3: "vault-runner",
+  4: "cadence-keeper"
+};
 const MAIN_MENU_BUTTONS = {
   continue: { x: 100, y: 310, width: 350, height: 60 },
   map: { x: 100, y: 386, width: 350, height: 56 }
@@ -64,6 +79,10 @@ const LEVEL_MAP_BUTTONS = {
   back: { x: 82, y: 600, width: 250, height: 52 },
   start: { x: 948, y: 600, width: 250, height: 52 }
 };
+const TERMINAL_BUTTONS = {
+  primary: { x: 380, y: 430, width: 230, height: 46 },
+  secondary: { x: 670, y: 430, width: 230, height: 46 }
+};
 const LEVEL_MAP_POINTS = [
   { x: 180, y: 325 },
   { x: 480, y: 430 },
@@ -71,30 +90,153 @@ const LEVEL_MAP_POINTS = [
   { x: 1100, y: 430 }
 ];
 
-function loadUnlockedLevel() {
-  let storedLevel;
-  try {
-    storedLevel = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
-  } catch (error) {
-    console.error("Unable to load saved level progress.", error);
-    return 1;
-  }
-
-  if (storedLevel === null) {
-    return 1;
-  }
-  const level = Number(storedLevel);
-  if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) {
-    console.error("Saved level progress is invalid; starting from Level 1.");
-    return 1;
-  }
-  return level;
+function defaultProgress() {
+  return {
+    unlockedLevel: 1,
+    completedLevels: [],
+    bestScores: {},
+    achievements: []
+  };
 }
 
-let unlockedLevel = loadUnlockedLevel();
+function normalizeProgress(saved) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+    return null;
+  }
+  const unlocked = Number(saved.unlockedLevel);
+  if (!Number.isInteger(unlocked) || unlocked < 1 || unlocked > LEVEL_COUNT) {
+    return null;
+  }
+
+  if (!Array.isArray(saved.completedLevels) || !Array.isArray(saved.achievements)) {
+    return null;
+  }
+  const normalizedCompletions = [
+    ...new Set(
+      saved.completedLevels
+        .map(Number)
+        .filter((level) => Number.isInteger(level) && level >= 1 && level <= LEVEL_COUNT)
+    )
+  ].sort((first, second) => first - second);
+  const completedLevels = [];
+  for (const level of normalizedCompletions) {
+    if (level !== completedLevels.length + 1) {
+      break;
+    }
+    completedLevels.push(level);
+  }
+  const bestScores = {};
+  if (saved.bestScores && typeof saved.bestScores === "object" && !Array.isArray(saved.bestScores)) {
+    for (const [levelKey, scoreValue] of Object.entries(saved.bestScores)) {
+      const level = Number(levelKey);
+      const score = Number(scoreValue);
+      if (
+        Number.isInteger(level) &&
+        level >= 1 &&
+        level <= LEVEL_COUNT &&
+        completedLevels.includes(level) &&
+        Number.isFinite(score) &&
+        score >= 0
+      ) {
+        bestScores[level] = Math.floor(score);
+      }
+    }
+  }
+  const achievements = [
+    ...new Set(
+      saved.achievements.filter((id) =>
+        Object.prototype.hasOwnProperty.call(ACHIEVEMENTS, id)
+      )
+    )
+  ];
+  const inferredUnlocked = Math.min(LEVEL_COUNT, completedLevels.length + 1);
+
+  return {
+    unlockedLevel: inferredUnlocked,
+    completedLevels,
+    bestScores,
+    achievements
+  };
+}
+
+function persistProgress(progress) {
+  try {
+    window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+  } catch (error) {
+    console.error("Unable to save game progress to browser storage.", error);
+  }
+}
+
+function loadProgress() {
+  let storedProgress;
+  let storedLegacyLevel;
+  try {
+    storedProgress = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    storedLegacyLevel = window.localStorage.getItem(LEGACY_PROGRESS_STORAGE_KEY);
+  } catch (error) {
+    console.error("Unable to load saved game progress.", error);
+    return defaultProgress();
+  }
+
+  if (storedProgress !== null) {
+    let parsedProgress = null;
+    try {
+      parsedProgress = JSON.parse(storedProgress);
+    } catch (error) {
+      console.error("Saved game progress is not valid JSON.", error);
+    }
+    const normalized = normalizeProgress(parsedProgress);
+    if (normalized) {
+      return normalized;
+    }
+    console.error("Saved game progress has an invalid format.");
+  }
+
+  if (storedLegacyLevel !== null) {
+    const legacyLevel = Number(storedLegacyLevel);
+    if (
+      Number.isInteger(legacyLevel) &&
+      legacyLevel >= 1 &&
+      legacyLevel <= LEVEL_COUNT
+    ) {
+      const completedLevels = Array.from(
+        { length: legacyLevel - 1 },
+        (_, index) => index + 1
+      );
+      const migrated = {
+        unlockedLevel: legacyLevel,
+        completedLevels,
+        bestScores: {},
+        achievements: completedLevels
+          .map((level) => LEVEL_CLEAR_ACHIEVEMENT[level])
+          .filter(Boolean)
+      };
+      persistProgress(migrated);
+      return migrated;
+    }
+    console.error("Saved unlocked level is invalid; starting from Level 1.");
+  }
+  return defaultProgress();
+}
+
+function formatScore(score) {
+  return Math.floor(score).toLocaleString("en-US");
+}
+
+function totalBestScore() {
+  return Object.values(gameProgress.bestScores).reduce((total, score) => total + score, 0);
+}
+
+let gameProgress = loadProgress();
+let unlockedLevel = gameProgress.unlockedLevel;
 let selectedMapLevel = unlockedLevel;
 let menuFocusIndex = 0;
 let menuMessage = "";
+let onBeatMoves = 0;
+let collisionCount = 0;
+let lastCompletedScore = 0;
+let lastUnlockedAchievements = [];
+let failureReason = "";
 const railNodes = [
   {
     id: "gold",
@@ -199,7 +341,24 @@ function updateCanvasAccessibilityLabel() {
     const status = menuMessage ? `${menuMessage} ` : "";
     canvas.setAttribute(
       "aria-label",
-      `Journey map. ${unlockedLevel} of ${LEVEL_COUNT} levels unlocked. Selected Level ${selectedMapLevel}: ${LEVELS[selectedMapLevel].name}. ${status}Use arrow keys to select an unlocked level, Enter to start, or Escape to return to the main menu.`
+      `Journey map. ${unlockedLevel} of ${LEVEL_COUNT} levels unlocked. ${gameProgress.achievements.length} of ${Object.keys(ACHIEVEMENTS).length} achievements earned. Selected Level ${selectedMapLevel}: ${LEVELS[selectedMapLevel].name}. ${status}Use arrow keys to select an unlocked level, Enter to start, or Escape to return to the main menu.`
+    );
+    return;
+  }
+  if (currentState === "victory") {
+    const badges = lastUnlockedAchievements.length
+      ? `New achievements: ${lastUnlockedAchievements.map((id) => ACHIEVEMENTS[id]).join(", ")}.`
+      : `${gameProgress.achievements.length} achievements earned.`;
+    canvas.setAttribute(
+      "aria-label",
+      `Level ${currentLevel} complete. Score ${formatScore(lastCompletedScore)}. ${badges} Press Enter or Space to continue, R to retry, or Escape or M for the main menu.`
+    );
+    return;
+  }
+  if (currentState === "failure") {
+    canvas.setAttribute(
+      "aria-label",
+      `Level ${currentLevel} failed. ${failureReason} Press Enter, Space, or R to retry, or Escape or M for the main menu.`
     );
     return;
   }
@@ -283,6 +442,7 @@ function updateLaneHazards() {
     return;
   }
 
+  collisionCount += struckNodes.length;
   for (const node of struckNodes) {
     node.column = node.id === "gold" ? 0 : RAIL_COLUMNS.length - 1;
     node.row = node.id === "gold" ? 0 : RAIL_ROWS.length - 1;
@@ -1255,6 +1415,27 @@ function drawText(text, x, y, size, color, weight = 500) {
   context.fillText(text, x, y);
 }
 
+function drawWrappedText(text, x, y, size, color, maxWidth, lineHeight, weight = 500) {
+  context.font = `${weight} ${size}px Georgia, serif`;
+  const words = text.split(/\s+/);
+  let line = "";
+  let lineY = y;
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && context.measureText(candidate).width > maxWidth) {
+      drawText(line, x, lineY, size, color, weight);
+      line = word;
+      lineY += lineHeight;
+    } else {
+      line = candidate;
+    }
+  }
+  if (line) {
+    drawText(line, x, lineY, size, color, weight);
+  }
+  return lineY + lineHeight;
+}
+
 function drawPanel(x, y, width, height, accent) {
   context.fillStyle = "rgba(27, 21, 18, 0.88)";
   context.fillRect(x, y, width, height);
@@ -1278,7 +1459,8 @@ function drawMenuButton(button, label, selected, accent = "#d6b179") {
   context.fillText(
     label,
     button.x + button.width / 2,
-    button.y + button.height / 2
+    button.y + button.height / 2,
+    button.width - 16
   );
   context.textAlign = "left";
   context.textBaseline = "top";
@@ -1340,7 +1522,15 @@ function drawTitle(elapsed) {
     "#e7c58b",
     700
   );
-  drawText("TAB / ARROWS SELECT  ·  ENTER CONFIRM", 100, 485, 10, "#b9a98f");
+  drawText(
+    `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} BADGES  ·  BEST TOTAL ${formatScore(totalBestScore())}`,
+    100,
+    482,
+    10,
+    "#e7c58b",
+    700
+  );
+  drawText("TAB / ARROWS SELECT  ·  ENTER CONFIRM", 100, 500, 9, "#b9a98f");
 }
 
 function drawLevelMap(elapsed) {
@@ -1361,6 +1551,25 @@ function drawLevelMap(elapsed) {
     75,
     11,
     "#e7c58b",
+    700
+  );
+  drawText(
+    `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} BADGES`,
+    1000,
+    96,
+    10,
+    "#e7c58b",
+    700
+  );
+  const earnedBadges = gameProgress.achievements
+    .map((id) => ACHIEVEMENTS[id])
+    .join(" · ");
+  drawText(
+    `BADGES EARNED: ${earnedBadges || "NONE YET"}`,
+    86,
+    137,
+    10,
+    "#d9c8ad",
     700
   );
 
@@ -1425,9 +1634,22 @@ function drawLevelMap(elapsed) {
         : accent
       : "#a39789";
     context.fillText(
-      unlocked ? (level < unlockedLevel ? "CLEARED" : "UNLOCKED") : "LOCKED",
+      gameProgress.completedLevels.includes(level)
+        ? "CLEARED"
+        : unlocked
+          ? "UNLOCKED"
+          : "LOCKED",
       point.x,
       point.y + 68,
+      190
+    );
+    const bestScore = gameProgress.bestScores[level];
+    context.font = "700 9px Georgia, serif";
+    context.fillStyle = bestScore ? accent : "#a39789";
+    context.fillText(
+      bestScore ? `BEST ${formatScore(bestScore)}` : unlocked ? "NO SCORE YET" : "",
+      point.x,
+      point.y + 83,
       190
     );
     context.textAlign = "left";
@@ -1541,15 +1763,31 @@ function drawPlaying(elapsed) {
   drawText(interactionMessage, 730, 663, 11, interactionColor, 700);
 }
 
-function drawModal({ elapsed, accent, label, title, description, prompt }) {
+function drawModal({
+  elapsed,
+  accent,
+  label,
+  title,
+  description,
+  prompt,
+  details = [],
+  buttons = null
+}) {
   context.fillStyle = "rgba(15, 13, 12, 0.56)";
   context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-  drawPanel(365, 218, 550, 285, accent);
-  drawText(label.toUpperCase(), 410, 254, 14, accent, 700);
-  drawText(title, 410, 291, 42, "#fff1d6", 700);
-  drawText(description, 410, 359, 17, "#d9c8ad");
+  drawPanel(330, 195, 620, 330, accent);
+  drawText(label.toUpperCase(), 380, 225, 14, accent, 700);
+  drawText(title, 380, 260, 38, "#fff1d6", 700);
+  const detailsY = drawWrappedText(description, 380, 319, 16, "#d9c8ad", 520, 21);
+  details.forEach((detail, index) => {
+    drawText(detail, 380, detailsY + 3 + index * 18, 11, index === 0 ? "#ffe6a4" : "#d9c8ad", 700);
+  });
+  if (buttons) {
+    drawMenuButton(buttons.primary, buttons.primaryLabel, true, accent);
+    drawMenuButton(buttons.secondary, buttons.secondaryLabel, false, "#b9a98f");
+  }
   context.globalAlpha = 0.8 + (Math.sin(elapsed * 3) + 1) * 0.1;
-  drawText(prompt, 410, 438, 13, accent, 700);
+  drawText(prompt, 380, buttons ? 486 : 445, buttons ? 11 : 13, accent, 700);
   context.globalAlpha = 1;
 }
 
@@ -1611,6 +1849,14 @@ const states = {
     },
     render(elapsed) {
       drawWorkshop(elapsed);
+      const bestScore = gameProgress.bestScores[currentLevel] || 0;
+      const hasNextLevel = LEVELS[currentLevel + 1] && currentLevel < LEVEL_COUNT;
+      const details = [
+        `SCORE ${formatScore(lastCompletedScore)}  ·  BEST ${formatScore(bestScore)}`,
+        lastUnlockedAchievements.length
+          ? `NEW BADGE: ${lastUnlockedAchievements.map((id) => ACHIEVEMENTS[id]).join(", ")}`
+          : `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} ACHIEVEMENTS EARNED`
+      ];
       drawModal({
         elapsed,
         accent: "#86efac",
@@ -1624,10 +1870,16 @@ const states = {
               : currentLevel === 4
                 ? "The scaffold held through every target cadence."
                 : "Opposite charges aligned; the scaffold is in sync.",
-        prompt:
-          LEVELS[currentLevel + 1]
-            ? `ENTER / SPACE · LEVEL ${currentLevel + 1}   ESC · TITLE`
-            : "ENTER / SPACE · REPLAY   ESC · TITLE"
+        details,
+        buttons: {
+          primary: TERMINAL_BUTTONS.primary,
+          secondary: TERMINAL_BUTTONS.secondary,
+          primaryLabel: hasNextLevel
+              ? `CONTINUE TO LEVEL ${currentLevel + 1}`
+              : `REPLAY LEVEL ${currentLevel}`,
+          secondaryLabel: "MAIN MENU"
+        },
+        prompt: "ENTER / SPACE · CONTINUE   R · RETRY   ESC / M · MENU"
       });
     }
   },
@@ -1642,11 +1894,15 @@ const states = {
         accent: "#fda4af",
         label: "Work halted",
         title: "Try again",
-        description:
-          currentLevel === 2
-            ? "The nave bridge still needs to be connected."
-            : "The cupola still awaits its final stones.",
-        prompt: "ENTER / SPACE · RETRY   ESC · TITLE"
+        description: failureReason,
+        details: ["Your completed levels, best scores, and badges are safe."],
+        buttons: {
+          primary: TERMINAL_BUTTONS.primary,
+          secondary: TERMINAL_BUTTONS.secondary,
+          primaryLabel: "RETRY LEVEL",
+          secondaryLabel: "MAIN MENU"
+        },
+        prompt: "ENTER / SPACE / R · RETRY   ESC / M · MENU"
       });
     }
   }
@@ -1703,6 +1959,11 @@ function startGame(level = currentLevel) {
   updateCanvasAccessibilityLabel();
   initializeAudio();
   playTime = 0;
+  onBeatMoves = 0;
+  collisionCount = 0;
+  lastCompletedScore = 0;
+  lastUnlockedAchievements = [];
+  failureReason = "";
   railNodes[0].column = 0;
   railNodes[0].row = 0;
   railNodes[1].column = RAIL_COLUMNS.length - 1;
@@ -1746,19 +2007,71 @@ function advanceAfterVictory() {
   startGame(LEVELS[nextLevel] && nextLevel <= unlockedLevel ? nextLevel : currentLevel);
 }
 
-function unlockNextLevel() {
-  const nextLevel = currentLevel + 1;
-  if (!LEVELS[nextLevel] || nextLevel <= unlockedLevel) {
+function calculateLevelScore() {
+  const speedBonus = Math.max(0, 600 - Math.floor(playTime * 10));
+  return Math.max(0, 1000 + onBeatMoves * 100 + speedBonus - collisionCount * 200);
+}
+
+function unlockAchievement(id) {
+  if (gameProgress.achievements.includes(id)) {
     return;
   }
+  gameProgress.achievements.push(id);
+  lastUnlockedAchievements.push(id);
+}
 
-  unlockedLevel = nextLevel;
-  selectedMapLevel = unlockedLevel;
-  try {
-    window.localStorage.setItem(PROGRESS_STORAGE_KEY, String(unlockedLevel));
-  } catch (error) {
-    console.error("Unable to save level progress; it will last only this session.", error);
+function completeCurrentLevel() {
+  if (currentState !== "playing") {
+    throw new Error(`Cannot complete a level from "${currentState}".`);
   }
+
+  lastCompletedScore = calculateLevelScore();
+  lastUnlockedAchievements = [];
+  if (!gameProgress.completedLevels.includes(currentLevel)) {
+    gameProgress.completedLevels.push(currentLevel);
+    gameProgress.completedLevels.sort((first, second) => first - second);
+  }
+  gameProgress.bestScores[currentLevel] = Math.max(
+    gameProgress.bestScores[currentLevel] || 0,
+    lastCompletedScore
+  );
+  unlockAchievement(LEVEL_CLEAR_ACHIEVEMENT[currentLevel]);
+  if (currentLevel === 3 && collisionCount === 0) {
+    unlockAchievement("cart-free");
+  }
+  if (gameProgress.completedLevels.length === LEVEL_COUNT) {
+    unlockAchievement("master-restorer");
+  }
+
+  unlockedLevel = Math.min(LEVEL_COUNT, Math.max(unlockedLevel, currentLevel + 1));
+  gameProgress.unlockedLevel = unlockedLevel;
+  selectedMapLevel = unlockedLevel;
+  persistProgress(gameProgress);
+  transitionTo("victory");
+}
+
+function defaultFailureReason() {
+  if (currentLevel === 2) {
+    return "The nave bridge lost its connection. Retry and align both scaffold platforms.";
+  }
+  if (currentLevel === 3) {
+    return "A cart disrupted the vault crossing. Retry and guide both charges around the moving carts.";
+  }
+  if (currentLevel === 4) {
+    return "The platforms fell out of cadence. Retry and match a move at each tempo before aligning them.";
+  }
+  return "The arch slipped out of alignment. Retry, then spread the plaster and match the metronome.";
+}
+
+function failCurrentLevel(reason = defaultFailureReason()) {
+  if (currentState !== "playing") {
+    throw new Error(`Cannot fail a level from "${currentState}".`);
+  }
+  if (typeof reason !== "string" || !reason.trim()) {
+    throw new TypeError("A failure reason must be a non-empty string.");
+  }
+  failureReason = reason.trim();
+  transitionTo("failure");
 }
 
 function pauseGame() {
@@ -1812,8 +2125,10 @@ function refreshGuidedHint() {
   }
 }
 
-function recordNodeMovement(node) {
-  playNodeSlide();
+function recordNodeMovement(node, playSound = true) {
+  if (playSound) {
+    playNodeSlide();
+  }
   const beatInterval = getMetronomeInterval();
   const distanceToBeat = Math.min(
     metronomeAccumulator,
@@ -1821,6 +2136,7 @@ function recordNodeMovement(node) {
   );
 
   if (distanceToBeat <= getRhythmWindow()) {
+    onBeatMoves += 1;
     if (currentLevel === 4) {
       cadenceStagesHit.add(currentCadenceStage());
       rhythmLessonComplete =
@@ -2044,6 +2360,20 @@ function handlePointerDown(event) {
     }
     return;
   }
+  if (currentState === "victory" || currentState === "failure") {
+    event.preventDefault();
+    canvas.focus();
+    if (pointInsideButton(point, TERMINAL_BUTTONS.primary)) {
+      if (currentState === "victory") {
+        advanceAfterVictory();
+      } else {
+        startGame(currentLevel);
+      }
+    } else if (pointInsideButton(point, TERMINAL_BUTTONS.secondary)) {
+      showTitle();
+    }
+    return;
+  }
   if (currentState !== "playing") {
     return;
   }
@@ -2126,10 +2456,15 @@ function handlePointerUp(event) {
     if (occupied) {
       setInteractionMessage("Junction occupied — node returned to its rail.", "#ff9c87");
     } else {
+      const moved =
+        node.column !== drag.target.column || node.row !== drag.target.row;
       node.column = drag.target.column;
       node.row = drag.target.row;
-      playNodeSlide();
-      setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
+      if (moved) {
+        recordNodeMovement(node, false);
+      } else {
+        setInteractionMessage(`${node.label} remains at this junction.`, node.glow);
+      }
     }
     if (occupied) {
       playWarningCrackle();
@@ -2172,6 +2507,7 @@ function handleKeyDown(event) {
     activationKey ||
     key === "escape" ||
     key === "r" ||
+    ((currentState === "victory" || currentState === "failure") && key === "m") ||
     (currentState === "title" && (movement || key === "tab" || key === "m")) ||
     (currentState === "level-select" && (movement || key === "tab")) ||
     (currentState === "playing" && key === "p") ||
@@ -2235,20 +2571,20 @@ function handleKeyDown(event) {
     } else if (key === "r") {
       showTitle();
     }
-  } else if (
-    (currentState === "victory" || currentState === "failure") &&
-    activationKey
-  ) {
-    if (currentState === "victory") {
+  } else if (currentState === "victory") {
+    if (activationKey) {
       advanceAfterVictory();
-    } else {
+    } else if (key === "r") {
       startGame(currentLevel);
+    } else if (key === "escape" || key === "m") {
+      showTitle();
     }
-  } else if (
-    (currentState === "victory" || currentState === "failure") &&
-    key === "escape"
-  ) {
-    showTitle();
+  } else if (currentState === "failure") {
+    if (activationKey || key === "r") {
+      startGame(currentLevel);
+    } else if (key === "escape" || key === "m") {
+      showTitle();
+    }
   }
 }
 
@@ -2288,15 +2624,22 @@ window.gameEngine = Object.freeze({
   get unlockedLevel() {
     return unlockedLevel;
   },
+  get progress() {
+    return {
+      unlockedLevel: gameProgress.unlockedLevel,
+      completedLevels: [...gameProgress.completedLevels],
+      bestScores: { ...gameProgress.bestScores },
+      achievements: [...gameProgress.achievements]
+    };
+  },
   start: startGame,
   pause: pauseGame,
   resume: resumeGame,
   victory() {
-    transitionTo("victory");
-    unlockNextLevel();
+    completeCurrentLevel();
   },
-  failure() {
-    transitionTo("failure");
+  failure(reason) {
+    failCurrentLevel(reason);
   },
   returnToTitle: showTitle
 });
