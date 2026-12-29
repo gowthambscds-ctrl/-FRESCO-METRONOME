@@ -32,7 +32,7 @@ const railNodes = [
     id: "blue",
     label: "Blue −",
     charge: "−",
-    column: 4,
+    column: RAIL_COLUMNS.length - 1,
     row: 1,
     fill: ["#c5f4ff", "#267bd1"],
     glow: "rgba(77, 190, 255, 0.78)",
