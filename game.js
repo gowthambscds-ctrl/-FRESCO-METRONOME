@@ -10,8 +10,18 @@ const GAME_HEIGHT = 720;
 const FIXED_DELTA = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
+const LEVELS = {
+  1: {
+    name: "Apprentice's Arch",
+    rows: [565, 625]
+  },
+  2: {
+    name: "Nave Scaffolds",
+    rows: [520, 575, 630]
+  }
+};
 const RAIL_COLUMNS = [420, 640, 860];
-const RAIL_ROWS = [565, 625];
+let RAIL_ROWS = [...LEVELS[1].rows];
 const PLATFORM_POSITIONS = [420, 640, 860];
 const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
@@ -43,6 +53,7 @@ const railNodes = [
 ];
 
 let currentState = "title";
+let currentLevel = 1;
 let accumulator = 0;
 let lastFrameTime = 0;
 let stateElapsed = 0;
@@ -58,6 +69,7 @@ let smoothedPlasterCells = new Set();
 let plasterLessonComplete = false;
 let rhythmLessonComplete = false;
 let platformColumn = 1;
+let transferPlatformColumn = 1;
 let platformSynchronized = false;
 let synchronizationTimer = 0;
 let synchronizationChimePlayed = false;
@@ -412,7 +424,9 @@ function findRailProjection(point) {
     }
   }
   for (const x of RAIL_COLUMNS) {
-    considerSegment({ x, y: RAIL_ROWS[0] }, { x, y: RAIL_ROWS[1] });
+    for (let row = 0; row < RAIL_ROWS.length - 1; row += 1) {
+      considerSegment({ x, y: RAIL_ROWS[row] }, { x, y: RAIL_ROWS[row + 1] });
+    }
   }
   return closest;
 }
@@ -473,7 +487,9 @@ function drawRailNetwork(elapsed) {
     }
   }
   for (const x of RAIL_COLUMNS) {
-    drawRailSegment({ x, y: RAIL_ROWS[0] }, { x, y: RAIL_ROWS[1] });
+    for (let row = 0; row < RAIL_ROWS.length - 1; row += 1) {
+      drawRailSegment({ x, y: RAIL_ROWS[row] }, { x, y: RAIL_ROWS[row + 1] });
+    }
   }
 
   for (const y of RAIL_ROWS) {
@@ -612,19 +628,32 @@ function updateScaffoldPlatform(deltaTime) {
   const goldNode = railNodes.find((node) => node.id === "gold");
   const blueNode = railNodes.find((node) => node.id === "blue");
   const aligned = goldNode.column === blueNode.column;
-  const targetColumn = (goldNode.column + blueNode.column) / 2;
+  const targetColumn =
+    currentLevel === 2
+      ? goldNode.column
+      : (goldNode.column + blueNode.column) / 2;
+  const targetTransferColumn =
+    currentLevel === 2 ? blueNode.column : targetColumn;
   platformColumn += (targetColumn - platformColumn) * Math.min(1, deltaTime * 4);
   if (Math.abs(targetColumn - platformColumn) < 0.004) {
     platformColumn = targetColumn;
   }
+  transferPlatformColumn +=
+    (targetTransferColumn - transferPlatformColumn) * Math.min(1, deltaTime * 4);
+  if (Math.abs(targetTransferColumn - transferPlatformColumn) < 0.004) {
+    transferPlatformColumn = targetTransferColumn;
+  }
 
-  const synchronized = aligned && platformColumn === targetColumn;
+  const synchronized =
+    aligned &&
+    platformColumn === targetColumn &&
+    transferPlatformColumn === targetTransferColumn;
   const lessonsComplete = plasterLessonComplete && rhythmLessonComplete;
   if (synchronized && !platformSynchronized && !lessonsComplete) {
-    setInteractionMessage("Arch aligned — follow the plaster and rhythm hints.", "#ffe6a4");
+    setInteractionMessage("Platforms aligned — follow the lesson hints.", "#ffe6a4");
   } else if (!synchronized && platformSynchronized) {
     synchronizationTimer = 0;
-    setInteractionMessage("Arch out of sync — align the node columns.", "#ffbd9f");
+    setInteractionMessage("Transfer bridge disconnected — align the nodes.", "#ffbd9f");
     synchronizationChimePlayed = false;
   }
 
@@ -632,8 +661,14 @@ function updateScaffoldPlatform(deltaTime) {
     if (!synchronizationChimePlayed) {
       playSynchronizationChime();
       synchronizationChimePlayed = true;
-      guidedHint = "Perfect! The arch is synchronized.";
-      setInteractionMessage("Apprentice's Arch synchronized — chime!", "#ffe6a4");
+      guidedHint =
+        currentLevel === 2
+          ? "Bridge connected! Transfer across the nave."
+          : "Perfect! The arch is synchronized.";
+      setInteractionMessage(
+        `${LEVELS[currentLevel].name} synchronized — chime!`,
+        "#ffe6a4"
+      );
     }
     synchronizationTimer += deltaTime;
     if (synchronizationTimer >= 1.2 && currentState === "playing") {
@@ -645,19 +680,25 @@ function updateScaffoldPlatform(deltaTime) {
   platformSynchronized = synchronized;
 }
 
-function scaffoldPlatformX() {
-  const leftIndex = Math.floor(platformColumn);
+function scaffoldPlatformX(column = platformColumn) {
+  const boundedColumn = Math.max(0, Math.min(PLATFORM_POSITIONS.length - 1, column));
+  const leftIndex = Math.floor(boundedColumn);
   const rightIndex = Math.min(leftIndex + 1, PLATFORM_POSITIONS.length - 1);
-  const progress = platformColumn - leftIndex;
+  const progress = boundedColumn - leftIndex;
   return PLATFORM_POSITIONS[leftIndex] +
     (PLATFORM_POSITIONS[rightIndex] - PLATFORM_POSITIONS[leftIndex]) * progress;
 }
 
-function drawScaffoldPlatform(elapsed) {
-  const x = scaffoldPlatformX();
-  const y = 376;
+function drawScaffoldPlatform(
+  elapsed,
+  column = platformColumn,
+  y = 376,
+  supportY = 403,
+  synchronized = platformSynchronized
+) {
+  const x = scaffoldPlatformX(column);
 
-  if (platformSynchronized) {
+  if (synchronized) {
     const glow = context.createRadialGradient(x, y + 12, 6, x, y + 12, 112);
     glow.addColorStop(0, `rgba(255, 218, 133, ${0.22 + Math.sin(elapsed * 4) * 0.05})`);
     glow.addColorStop(1, "rgba(255, 218, 133, 0)");
@@ -665,8 +706,8 @@ function drawScaffoldPlatform(elapsed) {
     context.fillRect(x - 112, y - 100, 224, 224);
   }
 
-  drawWoodBeam(x - 43, y + 18, x - 43, 401, 7);
-  drawWoodBeam(x + 43, y + 18, x + 43, 401, 7);
+  drawWoodBeam(x - 43, y + 18, x - 43, supportY, 7);
+  drawWoodBeam(x + 43, y + 18, x + 43, supportY, 7);
   context.fillStyle = "#49301e";
   context.fillRect(x - 76, y - 2, 152, 27);
   for (let plank = 0; plank < 3; plank += 1) {
@@ -678,10 +719,44 @@ function drawScaffoldPlatform(elapsed) {
   }
   for (const wheelX of [x - 43, x + 43]) {
     context.beginPath();
-    context.arc(wheelX, 403, 8, 0, Math.PI * 2);
-    context.fillStyle = platformSynchronized ? "#f3d184" : "#98633a";
+    context.arc(wheelX, supportY, 8, 0, Math.PI * 2);
+    context.fillStyle = synchronized ? "#f3d184" : "#98633a";
     context.fill();
     context.strokeStyle = "#483321";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+}
+
+function drawTransferBridge(upperX, lowerX) {
+  const start = { x: upperX, y: 350 };
+  const end = { x: lowerX, y: 418 };
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  const perpendicularX = (-dy / length) * 14;
+  const perpendicularY = (dx / length) * 14;
+
+  context.beginPath();
+  context.moveTo(start.x - perpendicularX, start.y - perpendicularY);
+  context.lineTo(end.x - perpendicularX, end.y - perpendicularY);
+  context.lineTo(end.x + perpendicularX, end.y + perpendicularY);
+  context.lineTo(start.x + perpendicularX, start.y + perpendicularY);
+  context.closePath();
+  context.fillStyle = "#49301e";
+  context.fill();
+  context.strokeStyle = "#d0a16a";
+  context.lineWidth = 3;
+  context.stroke();
+
+  for (let distance = 12; distance < length; distance += 24) {
+    const progress = distance / length;
+    const centerX = start.x + dx * progress;
+    const centerY = start.y + dy * progress;
+    context.beginPath();
+    context.moveTo(centerX - perpendicularX, centerY - perpendicularY);
+    context.lineTo(centerX + perpendicularX, centerY + perpendicularY);
+    context.strokeStyle = "rgba(239, 198, 137, 0.72)";
     context.lineWidth = 2;
     context.stroke();
   }
@@ -822,7 +897,15 @@ function drawWorkshop(elapsed) {
   drawWoodBeam(500, 395, 365, 315, 10);
   drawWoodBeam(780, 395, 915, 315, 10);
   drawWoodBeam(915, 465, 780, 395, 10);
-  drawScaffoldPlatform(elapsed);
+  if (currentLevel === 2) {
+    const upperX = scaffoldPlatformX(platformColumn);
+    const lowerX = scaffoldPlatformX(transferPlatformColumn);
+    drawTransferBridge(upperX, lowerX);
+    drawScaffoldPlatform(elapsed, platformColumn, 326, 395);
+    drawScaffoldPlatform(elapsed, transferPlatformColumn, 407, 475);
+  } else {
+    drawScaffoldPlatform(elapsed);
+  }
 
   drawStoneBlock(47, 622, 94, 47, "#9d8263");
   drawStoneBlock(135, 648, 115, 44, "#b39a77");
@@ -868,10 +951,19 @@ function drawPanel(x, y, width, height, accent) {
 
 function drawTitle(elapsed) {
   drawPanel(70, 72, 480, 230, "#d6b179");
-  drawText("LEVEL 1  ·  FLORENCE, 1480", 100, 99, 14, "#e7c58b", 700);
-  drawText("The Apprentice's", 100, 132, 38, "#fff1d6", 700);
-  drawText("Arch", 100, 174, 44, "#fff1d6", 700);
-  drawText("Smooth plaster, then slide both charges on the beat.", 100, 237, 15, "#d9c8ad");
+  const levelOne = currentLevel === 1;
+  drawText(`LEVEL ${currentLevel}  ·  FLORENCE, 1480`, 100, 99, 14, "#e7c58b", 700);
+  drawText(levelOne ? "The Apprentice's" : "Nave", 100, 132, 38, "#fff1d6", 700);
+  drawText(levelOne ? "Arch" : "Scaffolds", 100, 174, 44, "#fff1d6", 700);
+  drawText(
+    levelOne
+      ? "Smooth plaster, then slide both charges on the beat."
+      : "Guide the transfer bridge across three rail levels.",
+    100,
+    237,
+    15,
+    "#d9c8ad"
+  );
   context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
   drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
   context.globalAlpha = 1;
@@ -883,7 +975,9 @@ function drawPlaying(elapsed) {
   const lessonsComplete = plasterLessonComplete && rhythmLessonComplete;
   const scaffoldStatus = platformSynchronized
     ? lessonsComplete
-      ? "ARCH SYNCHRONIZED"
+      ? currentLevel === 2
+        ? "BRIDGE TRANSFER READY"
+        : "ARCH SYNCHRONIZED"
       : "ARCH ALIGNED · FOLLOW HINTS"
     : nodesAligned
       ? "PLATFORM MOVING"
@@ -898,11 +992,11 @@ function drawPlaying(elapsed) {
       ? "TROWEL · SPREAD WET PLASTER"
       : "TROWEL · SMOOTH THE SURFACE";
   drawPanel(32, 28, 405, 72, "#d6b179");
-  drawText("LEVEL 1  ·  APPRENTICE'S ARCH", 52, 37, 16, "#fff1d6", 700);
+  drawText(`LEVEL ${currentLevel}  ·  ${LEVELS[currentLevel].name.toUpperCase()}`, 52, 37, 15, "#fff1d6", 700);
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
   drawPanel(465, 28, 430, 72, "#d6b179");
-  drawText("APPRENTICE'S GUIDE", 485, 38, 9, "#e7c58b", 700);
+  drawText(currentLevel === 1 ? "APPRENTICE'S GUIDE" : "NAVE GUIDE", 485, 38, 9, "#e7c58b", 700);
   drawText(guidedHint, 485, 59, 11, "#fff1d6", 700);
   const beatDistance = Math.min(
     metronomeAccumulator,
@@ -988,9 +1082,15 @@ const states = {
         elapsed,
         accent: "#86efac",
         label: "Level complete",
-        title: "Apprentice's Arch",
-        description: "Opposite charges aligned; the scaffold is in sync.",
-        prompt: "ENTER OR SPACE TO REBUILD  ·  ESC FOR TITLE"
+        title: LEVELS[currentLevel].name,
+        description:
+          currentLevel === 2
+            ? "Two scaffold platforms now span the nave."
+            : "Opposite charges aligned; the scaffold is in sync.",
+        prompt:
+          currentLevel === 1
+            ? "ENTER / SPACE · LEVEL 2   ESC · TITLE"
+            : "ENTER / SPACE · REPLAY   ESC · TITLE"
       });
     }
   },
@@ -1005,8 +1105,11 @@ const states = {
         accent: "#fda4af",
         label: "Work halted",
         title: "Try again",
-        description: "The cupola still awaits its final stones.",
-        prompt: "ENTER OR SPACE TO RETRY  ·  ESC FOR TITLE"
+        description:
+          currentLevel === 2
+            ? "The nave bridge still needs to be connected."
+            : "The cupola still awaits its final stones.",
+        prompt: "ENTER / SPACE · RETRY   ESC · TITLE"
       });
     }
   }
@@ -1043,7 +1146,18 @@ function transitionTo(nextState) {
   accumulator = 0;
 }
 
-function startGame() {
+function startGame(level = currentLevel) {
+  if (!LEVELS[level]) {
+    throw new Error(`Unknown level: ${level}`);
+  }
+
+  currentLevel = level;
+  RAIL_ROWS = [...LEVELS[currentLevel].rows];
+  document.title = `Fresco Metronome — Level ${currentLevel}: ${LEVELS[currentLevel].name}`;
+  canvas.setAttribute(
+    "aria-label",
+    `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Align opposite-charge nodes to connect the scaffold platforms.`
+  );
   initializeAudio();
   playTime = 0;
   railNodes[0].column = 0;
@@ -1051,7 +1165,8 @@ function startGame() {
   railNodes[1].column = RAIL_COLUMNS.length - 1;
   railNodes[1].row = RAIL_ROWS.length - 1;
   selectedNodeId = "gold";
-  platformColumn = 1;
+  platformColumn = currentLevel === 1 ? 1 : railNodes[0].column;
+  transferPlatformColumn = currentLevel === 1 ? 1 : railNodes[1].column;
   platformSynchronized = false;
   synchronizationTimer = 0;
   synchronizationChimePlayed = false;
@@ -1062,11 +1177,19 @@ function startGame() {
   plasterStrokes = [];
   wetPlasterCells = new Set();
   smoothedPlasterCells = new Set();
-  plasterLessonComplete = false;
-  rhythmLessonComplete = false;
-  guidedHint = "Press P, then drag over the arch to spread plaster.";
+  plasterLessonComplete = currentLevel === 2;
+  rhythmLessonComplete = currentLevel === 2;
+  guidedHint =
+    currentLevel === 1
+      ? "Press P, then drag over the arch to spread plaster."
+      : "Use the third rail to align both platforms.";
   setInteractionMessage("Gold + selected");
   transitionTo("playing");
+}
+
+function advanceAfterVictory() {
+  const nextLevel = currentLevel + 1;
+  startGame(LEVELS[nextLevel] ? nextLevel : currentLevel);
 }
 
 function pauseGame() {
@@ -1421,7 +1544,11 @@ function handleKeyDown(event) {
     (currentState === "victory" || currentState === "failure") &&
     activationKey
   ) {
-    startGame();
+    if (currentState === "victory") {
+      advanceAfterVictory();
+    } else {
+      startGame(currentLevel);
+    }
   } else if (
     (currentState === "victory" || currentState === "failure") &&
     key === "escape"
@@ -1459,6 +1586,9 @@ function frame(timestamp) {
 window.gameEngine = Object.freeze({
   get state() {
     return currentState;
+  },
+  get level() {
+    return currentLevel;
   },
   start: startGame,
   pause: pauseGame,

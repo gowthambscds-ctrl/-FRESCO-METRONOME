@@ -24,7 +24,9 @@ snap it to a junction. Nodes cannot occupy the same junction. Guided hints
 teach the plaster pass and sliding nodes on the metronome beat before the player
 aligns both nodes in one column. The scaffold glides toward their average
 column; completing the lesson and synchronizing the arch plays a chime and
-completes the level. Node movement and invalid moves also have sound effects.
+completes the level. Level 2, "Nave Scaffolds," adds a third rail row, a second
+moving platform, and a transfer bridge that joins the platforms as the nodes
+align. Node movement and invalid moves also have sound effects.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
@@ -32,6 +34,8 @@ wet plaster. Cover enough sections to begin smoothing; retrace most wet areas
 with a steady pass to reset the surface. Use Enter or Space to start, Escape to
 pause/resume, and the prompts on the terminal screens to retry or return to the
 title.
+
+Press Enter or Space on the Level 1 victory screen to continue to Level 2.
 
 Add additional game rules to the `playing` state's `update(deltaTime)` function.
 The engine also exposes `gameEngine.victory()` and `gameEngine.failure()` for
