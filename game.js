@@ -119,6 +119,11 @@ function getCurrentTempoBpm() {
     : LEVELS[currentLevel].tempoBpm;
 }
 
+function getNextTempoBpm() {
+  const pattern = LEVELS[4].tempoPattern;
+  return pattern[(currentCadenceStage() + 1) % pattern.length];
+}
+
 function getCadenceBeatsRemaining() {
   return LEVELS[4].beatsPerTempo - (metronomeBeat % LEVELS[4].beatsPerTempo);
 }
@@ -147,7 +152,7 @@ function updateCanvasAccessibilityLabel() {
     currentLevel === 3
       ? "Avoid moving carts and guide each charge along its separate lane to its marked target platform."
       : currentLevel === 4
-        ? `Target BPM shifts every ${LEVELS[4].beatsPerTempo} beats through ${LEVELS[4].tempoPattern.join(", ")}. Match one movement in each cadence and align both platforms.`
+        ? `Current target ${getCurrentTempoBpm()} BPM. Next target ${getNextTempoBpm()} BPM. BPM cycles through ${LEVELS[4].tempoPattern.join(", ")} every ${LEVELS[4].beatsPerTempo} beats. Match one movement in each cadence and align both platforms.`
         : "Align opposite-charge nodes to connect the scaffold platforms.";
   canvas.setAttribute("aria-label", `${base} ${instructions}`);
 }
@@ -305,7 +310,10 @@ function playMetronomeTick() {
     guidedHint = rhythmLessonComplete
       ? `Cadence changed to ${nextTempoBpm} BPM. Hold the alignment.`
       : `Tempo ${nextTempoBpm} BPM. Match a move (${cadenceStagesHit.size}/3).`;
-    setInteractionMessage(`Tempo shift: ${nextTempoBpm} BPM`, "#ffe6a4");
+    setInteractionMessage(
+      `Tempo: ${nextTempoBpm} BPM · next ${getNextTempoBpm()} in ${getCadenceBeatsRemaining()} beats`,
+      "#ffe6a4"
+    );
   }
 }
 
@@ -1278,7 +1286,7 @@ function drawPlaying(elapsed) {
   }[currentLevel];
   const tempoLabel =
     currentLevel === 4
-      ? `${getCurrentTempoBpm()} BPM · SHIFT IN ${getCadenceBeatsRemaining()} BEATS`
+      ? `NOW ${getCurrentTempoBpm()} → NEXT ${getNextTempoBpm()} BPM · ${getCadenceBeatsRemaining()} BEATS`
       : `${getCurrentTempoBpm()} BPM`;
   drawText(
     `${guideTitle} · ${tempoLabel}`,

@@ -38,7 +38,8 @@ synchronization attempt.
 Level 4, "Shifting Cadence," returns to the two-platform bridge and cycles the
 target tempo through 132, 150, and 120 BPM, changing every eight beats. Match
 at least one node move on the beat in each tempo phase before the platforms can
-complete their synchronization.
+complete their synchronization. The HUD previews the next BPM and counts down
+the beats until the shift.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
