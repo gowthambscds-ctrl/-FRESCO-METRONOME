@@ -17,6 +17,8 @@ const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
 const PLASTER_SPREAD_TARGET = 26;
 const PLASTER_SMOOTH_RATIO = 0.75;
+const METRONOME_INTERVAL = 0.5;
+const RHYTHM_WINDOW = 0.11;
 const railNodes = [
   {
     id: "gold",
@@ -53,9 +55,12 @@ let plasterPhase = "spread";
 let plasterStrokes = [];
 let wetPlasterCells = new Set();
 let smoothedPlasterCells = new Set();
+let plasterLessonComplete = false;
+let rhythmLessonComplete = false;
 let platformColumn = 1;
 let platformSynchronized = false;
 let synchronizationTimer = 0;
+let synchronizationChimePlayed = false;
 let metronomeAccumulator = 0;
 let metronomeBeat = 0;
 let lastSlideSoundTime = -Infinity;
@@ -63,6 +68,7 @@ let audioContext = null;
 let audioUnavailableLogged = false;
 let interactionMessage = "Gold + selected";
 let interactionColor = "#f3cf83";
+let guidedHint = "Pick up the trowel to spread wet plaster.";
 
 function initializeAudio() {
   if (!audioContext) {
@@ -613,20 +619,28 @@ function updateScaffoldPlatform(deltaTime) {
   }
 
   const synchronized = aligned && platformColumn === targetColumn;
-  if (synchronized && !platformSynchronized) {
-    playSynchronizationChime();
-    synchronizationTimer = 0;
-    setInteractionMessage("Apprentice's Arch synchronized — chime!", "#ffe6a4");
+  const lessonsComplete = plasterLessonComplete && rhythmLessonComplete;
+  if (synchronized && !platformSynchronized && !lessonsComplete) {
+    setInteractionMessage("Arch aligned — follow the plaster and rhythm hints.", "#ffe6a4");
   } else if (!synchronized && platformSynchronized) {
     synchronizationTimer = 0;
     setInteractionMessage("Arch out of sync — align the node columns.", "#ffbd9f");
+    synchronizationChimePlayed = false;
   }
 
-  if (synchronized) {
+  if (synchronized && lessonsComplete) {
+    if (!synchronizationChimePlayed) {
+      playSynchronizationChime();
+      synchronizationChimePlayed = true;
+      guidedHint = "Perfect! The arch is synchronized.";
+      setInteractionMessage("Apprentice's Arch synchronized — chime!", "#ffe6a4");
+    }
     synchronizationTimer += deltaTime;
     if (synchronizationTimer >= 1.2 && currentState === "playing") {
       gameEngine.victory();
     }
+  } else {
+    synchronizationTimer = 0;
   }
   platformSynchronized = synchronized;
 }
@@ -857,7 +871,7 @@ function drawTitle(elapsed) {
   drawText("LEVEL 1  ·  FLORENCE, 1480", 100, 99, 14, "#e7c58b", 700);
   drawText("The Apprentice's", 100, 132, 38, "#fff1d6", 700);
   drawText("Arch", 100, 174, 44, "#fff1d6", 700);
-  drawText("Guide Gold + and Blue − to the same rail column.", 100, 237, 15, "#d9c8ad");
+  drawText("Smooth plaster, then slide both charges on the beat.", 100, 237, 15, "#d9c8ad");
   context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
   drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
   context.globalAlpha = 1;
@@ -866,11 +880,18 @@ function drawTitle(elapsed) {
 function drawPlaying(elapsed) {
   const selectedNode = railNodes.find((node) => node.id === selectedNodeId);
   const nodesAligned = railNodes[0].column === railNodes[1].column;
+  const lessonsComplete = plasterLessonComplete && rhythmLessonComplete;
   const scaffoldStatus = platformSynchronized
-    ? "ARCH SYNCHRONIZED"
+    ? lessonsComplete
+      ? "ARCH SYNCHRONIZED"
+      : "ARCH ALIGNED · FOLLOW HINTS"
     : nodesAligned
       ? "PLATFORM MOVING"
-      : "ALIGN OPPOSITE CHARGES";
+      : !plasterLessonComplete
+        ? "SPREAD & SMOOTH PLASTER"
+        : !rhythmLessonComplete
+          ? "SLIDE ON THE BEAT"
+          : "ALIGN OPPOSITE CHARGES";
   const plasterStatus = !plasterToolEnabled
     ? "P TO PICK UP TROWEL"
     : plasterPhase === "spread"
@@ -880,6 +901,21 @@ function drawPlaying(elapsed) {
   drawText("LEVEL 1  ·  APPRENTICE'S ARCH", 52, 37, 16, "#fff1d6", 700);
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
+  drawPanel(465, 28, 430, 72, "#d6b179");
+  drawText("APPRENTICE'S GUIDE", 485, 38, 9, "#e7c58b", 700);
+  drawText(guidedHint, 485, 59, 11, "#fff1d6", 700);
+  const beatDistance = Math.min(
+    metronomeAccumulator,
+    METRONOME_INTERVAL - metronomeAccumulator
+  );
+  const beatPulse = Math.max(0, 1 - beatDistance / (RHYTHM_WINDOW * 1.8));
+  context.beginPath();
+  context.arc(869, 67, 6 + beatPulse * 3, 0, Math.PI * 2);
+  context.fillStyle = `rgba(255, 219, 143, ${0.35 + beatPulse * 0.65})`;
+  context.fill();
+  context.strokeStyle = "#fff0c4";
+  context.lineWidth = 1;
+  context.stroke();
   drawPanel(1060, 28, 188, 72, "#d6b179");
   drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 39, 13, "#fff1d6", 700);
   drawText(scaffoldStatus, 1080, 64, 9, platformSynchronized ? "#ffe6a4" : "#e7c58b", 700);
@@ -1018,13 +1054,17 @@ function startGame() {
   platformColumn = 1;
   platformSynchronized = false;
   synchronizationTimer = 0;
-  metronomeAccumulator = 0;
+  synchronizationChimePlayed = false;
+  metronomeAccumulator = METRONOME_INTERVAL / 2;
   metronomeBeat = 0;
   plasterToolEnabled = false;
   plasterPhase = "spread";
   plasterStrokes = [];
   wetPlasterCells = new Set();
   smoothedPlasterCells = new Set();
+  plasterLessonComplete = false;
+  rhythmLessonComplete = false;
+  guidedHint = "Press P, then drag over the arch to spread plaster.";
   setInteractionMessage("Gold + selected");
   transitionTo("playing");
 }
@@ -1039,6 +1079,38 @@ function resumeGame() {
 
 function showTitle() {
   transitionTo("title");
+}
+
+function refreshGuidedHint() {
+  if (!plasterLessonComplete) {
+    guidedHint =
+      plasterPhase === "spread"
+        ? "P + drag: spread wet plaster across the arch."
+        : "Make a steady pass over the wet plaster.";
+  } else if (!rhythmLessonComplete) {
+    guidedHint = "Listen for the tick, then slide a node on the beat.";
+  } else {
+    guidedHint = "Align Gold + and Blue − in one column.";
+  }
+}
+
+function recordNodeMovement(node) {
+  playNodeSlide();
+  const distanceToBeat = Math.min(
+    metronomeAccumulator,
+    METRONOME_INTERVAL - metronomeAccumulator
+  );
+
+  if (distanceToBeat <= RHYTHM_WINDOW) {
+    rhythmLessonComplete = true;
+    guidedHint = plasterLessonComplete
+      ? "Good rhythm! Align both charges in one column."
+      : "Good rhythm! Next, spread and smooth the plaster.";
+    setInteractionMessage(`On the beat! ${node.label} moved.`, node.glow);
+  } else {
+    refreshGuidedHint();
+    setInteractionMessage("Off beat — wait for a tick, then slide.", "#ffe6a4");
+  }
 }
 
 function moveSelectedNode(columnDelta, rowDelta) {
@@ -1071,8 +1143,7 @@ function moveSelectedNode(columnDelta, rowDelta) {
 
   node.column = column;
   node.row = row;
-  playNodeSlide();
-  setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
+  recordNodeMovement(node);
 }
 
 function cycleSelectedNode(reverse) {
@@ -1095,8 +1166,13 @@ function togglePlasterTool() {
   plasterToolEnabled = !plasterToolEnabled;
   if (plasterToolEnabled) {
     const action = plasterPhase === "spread" ? "spread wet plaster" : "smooth wet plaster";
+    guidedHint =
+      plasterPhase === "spread"
+        ? "Drag broad, steady strokes across the arch."
+        : "Retrace the wet areas with a steady smoothing pass.";
     setInteractionMessage(`Trowel ready · drag over the dome to ${action}.`, "#fff0c4");
   } else {
+    refreshGuidedHint();
     setInteractionMessage("Trowel put away.", "#d9c8ad");
   }
 }
@@ -1124,8 +1200,10 @@ function finishPlasterStroke() {
   if (plasterPhase === "spread") {
     if (wetPlasterCells.size >= PLASTER_SPREAD_TARGET) {
       plasterPhase = "smooth";
+      guidedHint = "Wet plaster ready · retrace it with a steady pass.";
       setInteractionMessage("Wet plaster spread · make a smoothing pass.", "#fff0c4");
     } else {
+      guidedHint = "Spread broad strokes across more of the arch.";
       setInteractionMessage(
         `Spread plaster across more of the dome (${wetPlasterCells.size}/${PLASTER_SPREAD_TARGET}).`,
         "#fff0c4"
@@ -1140,8 +1218,11 @@ function finishPlasterStroke() {
     wetPlasterCells = new Set();
     smoothedPlasterCells = new Set();
     plasterPhase = "spread";
+    plasterLessonComplete = true;
+    refreshGuidedHint();
     setInteractionMessage("Plaster smoothed and reset · spread a fresh layer.", "#ffe6a4");
   } else {
+    guidedHint = "Retrace the wet patches to smooth the whole layer.";
     setInteractionMessage(
       `Smooth the wet areas (${smoothedPlasterCells.size}/${requiredCells}).`,
       "#fff0c4"

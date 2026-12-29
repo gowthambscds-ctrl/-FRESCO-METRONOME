@@ -20,16 +20,18 @@ Renaissance dome workshop scene with stone arches, wooden scaffolds, and warm
 light. Level 1, "Apprentice's Arch," introduces two opposite-charge mosaic
 nodes on a simple three-column rail route. Select a node with Tab or click/tap
 it, move it with the arrow keys or WASD, or drag it along a rail and release to
-snap it to a junction. Nodes cannot occupy the same junction. The scaffold
-glides toward the nodes' average column; align both nodes in one column to
-synchronize the arch, hear a chime, and complete the level. A metronome ticks
-during play; node movement and invalid moves also have sound effects.
+snap it to a junction. Nodes cannot occupy the same junction. Guided hints
+teach the plaster pass and sliding nodes on the metronome beat before the player
+aligns both nodes in one column. The scaffold glides toward their average
+column; completing the lesson and synchronizing the arch plays a chime and
+completes the level. Node movement and invalid moves also have sound effects.
 
-Press P to pick up the trowel, then drag across the dome to spread wet plaster.
-Cover enough of the dome to begin the smoothing pass; smooth most of the wet
-areas to reset the surface for another layer. Use Enter or Space to start,
-Escape to pause/resume, and the prompts on the terminal screens to retry or
-return to the title.
+The metronome ticks during play. Move a node close to a tick for an on-beat hint.
+Press P to pick up the trowel, then drag broad strokes across the dome to spread
+wet plaster. Cover enough sections to begin smoothing; retrace most wet areas
+with a steady pass to reset the surface. Use Enter or Space to start, Escape to
+pause/resume, and the prompts on the terminal screens to retry or return to the
+title.
 
 Add additional game rules to the `playing` state's `update(deltaTime)` function.
 The engine also exposes `gameEngine.victory()` and `gameEngine.failure()` for
