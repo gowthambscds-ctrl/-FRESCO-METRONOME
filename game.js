@@ -63,13 +63,24 @@ const ACHIEVEMENTS = {
   "vault-runner": "Vault Runner",
   "cart-free": "Cart-Free Crossing",
   "cadence-keeper": "Cadence Keeper",
-  "master-restorer": "Master Restorer"
+  "master-restorer": "Master Restorer",
+  "arch-star": "Secret of the Arch",
+  "nave-star": "Rhythmic Mason",
+  "vault-star": "Untouched Vault",
+  "cadence-star": "Cadence Virtuoso",
+  "star-collector": "Celestial Restorer"
 };
 const LEVEL_CLEAR_ACHIEVEMENT = {
   1: "first-restoration",
   2: "bridge-builder",
   3: "vault-runner",
   4: "cadence-keeper"
+};
+const SECRET_STAR_ACHIEVEMENT = {
+  1: "arch-star",
+  2: "nave-star",
+  3: "vault-star",
+  4: "cadence-star"
 };
 const MAIN_MENU_BUTTONS = {
   continue: { x: 100, y: 310, width: 350, height: 60 },
@@ -95,7 +106,8 @@ function defaultProgress() {
     unlockedLevel: 1,
     completedLevels: [],
     bestScores: {},
-    achievements: []
+    achievements: [],
+    stars: []
   };
 }
 
@@ -149,13 +161,35 @@ function normalizeProgress(saved) {
       )
     )
   ];
+  const stars = [
+    ...new Set(
+      (Array.isArray(saved.stars) ? saved.stars : [])
+        .map(Number)
+        .filter(
+          (level) =>
+            Number.isInteger(level) &&
+            completedLevels.includes(level) &&
+            Object.prototype.hasOwnProperty.call(SECRET_STAR_ACHIEVEMENT, level)
+        )
+    )
+  ].sort((first, second) => first - second);
+  for (const level of stars) {
+    const achievement = SECRET_STAR_ACHIEVEMENT[level];
+    if (!achievements.includes(achievement)) {
+      achievements.push(achievement);
+    }
+  }
+  if (stars.length === LEVEL_COUNT && !achievements.includes("star-collector")) {
+    achievements.push("star-collector");
+  }
   const inferredUnlocked = Math.min(LEVEL_COUNT, completedLevels.length + 1);
 
   return {
     unlockedLevel: inferredUnlocked,
     completedLevels,
     bestScores,
-    achievements
+    achievements,
+    stars
   };
 }
 
@@ -207,6 +241,7 @@ function loadProgress() {
         unlockedLevel: legacyLevel,
         completedLevels,
         bestScores: {},
+        stars: [],
         achievements: completedLevels
           .map((level) => LEVEL_CLEAR_ACHIEVEMENT[level])
           .filter(Boolean)
@@ -236,6 +271,7 @@ let onBeatMoves = 0;
 let collisionCount = 0;
 let lastCompletedScore = 0;
 let lastUnlockedAchievements = [];
+let lastSecretStarCollected = false;
 let failureReason = "";
 const railNodes = [
   {
@@ -341,7 +377,7 @@ function updateCanvasAccessibilityLabel() {
     const status = menuMessage ? `${menuMessage} ` : "";
     canvas.setAttribute(
       "aria-label",
-      `Journey map. ${unlockedLevel} of ${LEVEL_COUNT} levels unlocked. ${gameProgress.achievements.length} of ${Object.keys(ACHIEVEMENTS).length} achievements earned. Selected Level ${selectedMapLevel}: ${LEVELS[selectedMapLevel].name}. ${status}Use arrow keys to select an unlocked level, Enter to start, or Escape to return to the main menu.`
+      `Journey map. ${unlockedLevel} of ${LEVEL_COUNT} levels unlocked. ${gameProgress.achievements.length} of ${Object.keys(ACHIEVEMENTS).length} achievements earned. ${gameProgress.stars.length} of ${LEVEL_COUNT} secret stars found. Selected Level ${selectedMapLevel}: ${LEVELS[selectedMapLevel].name}. ${status}Use arrow keys to select an unlocked level, Enter to start, or Escape to return to the main menu.`
     );
     return;
   }
@@ -349,9 +385,10 @@ function updateCanvasAccessibilityLabel() {
     const badges = lastUnlockedAchievements.length
       ? `New achievements: ${lastUnlockedAchievements.map((id) => ACHIEVEMENTS[id]).join(", ")}.`
       : `${gameProgress.achievements.length} achievements earned.`;
+    const star = lastSecretStarCollected ? "A secret star was found. " : "";
     canvas.setAttribute(
       "aria-label",
-      `Level ${currentLevel} complete. Score ${formatScore(lastCompletedScore)}. ${badges} Press Enter or Space to continue, R to retry, or Escape or M for the main menu.`
+      `Level ${currentLevel} complete. Score ${formatScore(lastCompletedScore)}. ${star}${badges} Press Enter or Space to continue, R to retry, or Escape or M for the main menu.`
     );
     return;
   }
@@ -1466,6 +1503,43 @@ function drawMenuButton(button, label, selected, accent = "#d6b179") {
   context.textBaseline = "top";
 }
 
+function drawConstellationReward(x, y, elapsed) {
+  if (gameProgress.stars.length !== LEVEL_COUNT) {
+    return;
+  }
+
+  context.save();
+  context.strokeStyle = "#ffe6a4";
+  context.lineWidth = 1.5;
+  context.shadowColor = "#ffd56a";
+  context.shadowBlur = 12;
+  context.beginPath();
+  context.ellipse(x, y, 55, 27, -0.25, 0, Math.PI * 2);
+  context.stroke();
+
+  for (let index = 0; index < 4; index += 1) {
+    const angle = (index * Math.PI) / 2 + elapsed * 0.2;
+    const starX = x + Math.cos(angle) * 55;
+    const starY = y + Math.sin(angle) * 27;
+    context.beginPath();
+    for (let point = 0; point < 10; point += 1) {
+      const radius = point % 2 === 0 ? 6 : 2.5;
+      const pointAngle = (point * Math.PI) / 5 - Math.PI / 2;
+      const px = starX + Math.cos(pointAngle) * radius;
+      const py = starY + Math.sin(pointAngle) * radius;
+      if (point === 0) {
+        context.moveTo(px, py);
+      } else {
+        context.lineTo(px, py);
+      }
+    }
+    context.closePath();
+    context.fillStyle = "#fff0c4";
+    context.fill();
+  }
+  context.restore();
+}
+
 function drawTitleEmblem(x, y, elapsed) {
   const glow = context.createRadialGradient(x, y, 4, x, y, 64);
   glow.addColorStop(0, "rgba(255, 219, 143, 0.4)");
@@ -1493,6 +1567,7 @@ function drawTitleEmblem(x, y, elapsed) {
   context.arc(x, y, 11 + Math.sin(elapsed * 2) * 1.5, 0, Math.PI * 2);
   context.fillStyle = "#fff0c4";
   context.fill();
+  drawConstellationReward(x, y, elapsed);
 }
 
 function drawTitle(elapsed) {
@@ -1523,7 +1598,7 @@ function drawTitle(elapsed) {
     700
   );
   drawText(
-    `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} BADGES  ·  BEST TOTAL ${formatScore(totalBestScore())}`,
+    `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} BADGES  ·  ${gameProgress.stars.length}/${LEVEL_COUNT} STARS  ·  BEST ${formatScore(totalBestScore())}`,
     100,
     482,
     10,
@@ -1559,6 +1634,14 @@ function drawLevelMap(elapsed) {
     96,
     10,
     "#e7c58b",
+    700
+  );
+  drawText(
+    `${gameProgress.stars.length}/${LEVEL_COUNT} SECRET STARS`,
+    1000,
+    116,
+    10,
+    "#ffe6a4",
     700
   );
   const earnedBadges = gameProgress.achievements
@@ -1650,6 +1733,18 @@ function drawLevelMap(elapsed) {
       bestScore ? `BEST ${formatScore(bestScore)}` : unlocked ? "NO SCORE YET" : "",
       point.x,
       point.y + 83,
+      190
+    );
+    context.font = "700 9px Georgia, serif";
+    context.fillStyle = gameProgress.stars.includes(level) ? "#ffe6a4" : "#a39789";
+    context.fillText(
+      gameProgress.stars.includes(level)
+        ? "★ STAR FOUND"
+        : gameProgress.completedLevels.includes(level)
+          ? "SECRET STAR HIDDEN"
+          : "",
+      point.x,
+      point.y + 98,
       190
     );
     context.textAlign = "left";
@@ -1850,12 +1945,15 @@ const states = {
     render(elapsed) {
       drawWorkshop(elapsed);
       const bestScore = gameProgress.bestScores[currentLevel] || 0;
-      const hasNextLevel = LEVELS[currentLevel + 1] && currentLevel < LEVEL_COUNT;
+      const hasNextLevel = currentLevel < LEVEL_COUNT;
       const details = [
         `SCORE ${formatScore(lastCompletedScore)}  ·  BEST ${formatScore(bestScore)}`,
         lastUnlockedAchievements.length
-          ? `NEW BADGE: ${lastUnlockedAchievements.map((id) => ACHIEVEMENTS[id]).join(", ")}`
-          : `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} ACHIEVEMENTS EARNED`
+          ? `NEW BADGES: ${lastUnlockedAchievements.map((id) => ACHIEVEMENTS[id]).join(", ")}`
+          : `${gameProgress.achievements.length}/${Object.keys(ACHIEVEMENTS).length} ACHIEVEMENTS EARNED`,
+        lastSecretStarCollected
+          ? `★ SECRET STAR FOUND · ${gameProgress.stars.length}/${LEVEL_COUNT}`
+          : `${gameProgress.stars.length}/${LEVEL_COUNT} SECRET STARS`
       ];
       drawModal({
         elapsed,
@@ -1875,8 +1973,8 @@ const states = {
           primary: TERMINAL_BUTTONS.primary,
           secondary: TERMINAL_BUTTONS.secondary,
           primaryLabel: hasNextLevel
-              ? `CONTINUE TO LEVEL ${currentLevel + 1}`
-              : `REPLAY LEVEL ${currentLevel}`,
+            ? `CONTINUE TO LEVEL ${currentLevel + 1}`
+            : `REPLAY LEVEL ${currentLevel}`,
           secondaryLabel: "MAIN MENU"
         },
         prompt: "ENTER / SPACE · CONTINUE   R · RETRY   ESC / M · MENU"
@@ -1963,6 +2061,7 @@ function startGame(level = currentLevel) {
   collisionCount = 0;
   lastCompletedScore = 0;
   lastUnlockedAchievements = [];
+  lastSecretStarCollected = false;
   failureReason = "";
   railNodes[0].column = 0;
   railNodes[0].row = 0;
@@ -2012,6 +2111,19 @@ function calculateLevelScore() {
   return Math.max(0, 1000 + onBeatMoves * 100 + speedBonus - collisionCount * 200);
 }
 
+function meetsSecretStarObjective(level) {
+  if (level === 1) {
+    return onBeatMoves >= 3;
+  }
+  if (level === 2) {
+    return onBeatMoves >= 4;
+  }
+  if (level === 3) {
+    return collisionCount === 0;
+  }
+  return onBeatMoves >= 6 && cadenceStagesHit.size === LEVELS[4].tempoPattern.length;
+}
+
 function unlockAchievement(id) {
   if (gameProgress.achievements.includes(id)) {
     return;
@@ -2036,6 +2148,19 @@ function completeCurrentLevel() {
     lastCompletedScore
   );
   unlockAchievement(LEVEL_CLEAR_ACHIEVEMENT[currentLevel]);
+  lastSecretStarCollected = false;
+  if (
+    meetsSecretStarObjective(currentLevel) &&
+    !gameProgress.stars.includes(currentLevel)
+  ) {
+    gameProgress.stars.push(currentLevel);
+    gameProgress.stars.sort((first, second) => first - second);
+    lastSecretStarCollected = true;
+    unlockAchievement(SECRET_STAR_ACHIEVEMENT[currentLevel]);
+    if (gameProgress.stars.length === LEVEL_COUNT) {
+      unlockAchievement("star-collector");
+    }
+  }
   if (currentLevel === 3 && collisionCount === 0) {
     unlockAchievement("cart-free");
   }
@@ -2629,7 +2754,9 @@ window.gameEngine = Object.freeze({
       unlockedLevel: gameProgress.unlockedLevel,
       completedLevels: [...gameProgress.completedLevels],
       bestScores: { ...gameProgress.bestScores },
-      achievements: [...gameProgress.achievements]
+      achievements: [...gameProgress.achievements],
+      stars: [...gameProgress.stars],
+      constellationRewardUnlocked: gameProgress.stars.length === LEVEL_COUNT
     };
   },
   start: startGame,

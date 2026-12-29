@@ -54,6 +54,12 @@ fall below zero. Clearing each level earns its badge. A cart-free Level 3 clear
 earns an extra badge, and clearing all four levels earns the Master Restorer
 badge.
 
+Each workshop also hides an optional star objective. Complete its secret
+challenge on a level clear to save that star and earn its matching badge.
+Collect all four stars to unlock the Celestial Restorer reward badge and a
+constellation halo on the title emblem. The map tracks found stars, and victory
+screens announce newly earned stars and badges.
+
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
 wet plaster. Cover enough sections to begin smoothing; retrace most wet areas
