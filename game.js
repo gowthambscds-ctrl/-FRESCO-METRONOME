@@ -12,6 +12,11 @@ const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
 const RAIL_COLUMNS = [285, 440, 640, 840, 995];
 const RAIL_ROWS = [565, 625];
+const PLATFORM_POSITIONS = [370, 500, 640, 780, 910];
+const PLASTER_GRID_COLUMNS = 10;
+const PLASTER_GRID_ROWS = 6;
+const PLASTER_SPREAD_TARGET = 26;
+const PLASTER_SMOOTH_RATIO = 0.75;
 const railNodes = [
   {
     id: "gold",
@@ -42,8 +47,119 @@ let stateElapsed = 0;
 let playTime = 0;
 let selectedNodeId = "gold";
 let dragState = null;
+let plasterDrag = null;
+let plasterToolEnabled = false;
+let plasterPhase = "spread";
+let plasterStrokes = [];
+let wetPlasterCells = new Set();
+let smoothedPlasterCells = new Set();
+let platformColumn = 2;
+let platformSynchronized = false;
+let metronomeAccumulator = 0;
+let metronomeBeat = 0;
+let lastSlideSoundTime = -Infinity;
+let audioContext = null;
+let audioUnavailableLogged = false;
 let interactionMessage = "Gold + selected";
 let interactionColor = "#f3cf83";
+
+function initializeAudio() {
+  if (!audioContext) {
+    if (!window.AudioContext) {
+      if (!audioUnavailableLogged) {
+        console.error("Web Audio is unavailable; game sound effects are disabled.");
+        audioUnavailableLogged = true;
+      }
+      return false;
+    }
+    audioContext = new window.AudioContext();
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch((error) => {
+      console.error("Unable to resume game audio.", error);
+    });
+  }
+  return true;
+}
+
+function playTone(frequency, duration, type, volume, delay = 0, endFrequency = frequency) {
+  if (!audioContext || audioContext.state !== "running") {
+    return;
+  }
+
+  const startTime = audioContext.currentTime + delay;
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, startTime);
+  oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startTime + duration);
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.linearRampToValueAtTime(volume, startTime + Math.min(0.012, duration / 3));
+  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+  oscillator.start(startTime);
+  oscillator.stop(startTime + duration + 0.01);
+}
+
+function playMetronomeTick() {
+  const accented = metronomeBeat % 4 === 0;
+  playTone(accented ? 1480 : 1060, 0.045, "triangle", accented ? 0.035 : 0.022);
+  metronomeBeat += 1;
+}
+
+function playNodeSlide() {
+  const now = audioContext?.currentTime ?? 0;
+  if (now - lastSlideSoundTime < 0.09) {
+    return;
+  }
+  lastSlideSoundTime = now;
+  playTone(390, 0.11, "triangle", 0.025, 0, 245);
+}
+
+function playWarningCrackle() {
+  if (!audioContext || audioContext.state !== "running") {
+    return;
+  }
+
+  const duration = 0.11;
+  const buffer = audioContext.createBuffer(
+    1,
+    Math.floor(audioContext.sampleRate * duration),
+    audioContext.sampleRate
+  );
+  const samples = buffer.getChannelData(0);
+  for (let index = 0; index < samples.length; index += 1) {
+    samples[index] = Math.random() * 2 - 1;
+  }
+
+  const source = audioContext.createBufferSource();
+  const filter = audioContext.createBiquadFilter();
+  const gain = audioContext.createGain();
+  const now = audioContext.currentTime;
+  source.buffer = buffer;
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(1650, now);
+  filter.Q.setValueAtTime(1.4, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.045, now + 0.012);
+  gain.gain.setValueAtTime(0.012, now + 0.035);
+  gain.gain.linearRampToValueAtTime(0.03, now + 0.055);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioContext.destination);
+  source.start(now);
+  source.stop(now + duration);
+}
+
+function playSynchronizationChime() {
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((note, index) => {
+    playTone(note, 0.42, "sine", 0.055, index * 0.12);
+  });
+}
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -368,6 +484,185 @@ function drawRailNetwork(elapsed) {
   drawRailNodes(elapsed);
 }
 
+function isInsideDome(point) {
+  const normalizedX = (point.x - 640) / 310;
+  const normalizedY = (point.y - 448) / 366;
+  return point.y >= 82 && point.y <= 448 && normalizedX ** 2 + normalizedY ** 2 <= 1.08;
+}
+
+function plasterCell(point) {
+  const column = Math.max(
+    0,
+    Math.min(
+      PLASTER_GRID_COLUMNS - 1,
+      Math.floor(((point.x - 330) / 620) * PLASTER_GRID_COLUMNS)
+    )
+  );
+  const row = Math.max(
+    0,
+    Math.min(
+      PLASTER_GRID_ROWS - 1,
+      Math.floor(((point.y - 82) / 366) * PLASTER_GRID_ROWS)
+    )
+  );
+  return `${row}:${column}`;
+}
+
+function recordPlasterPoint(point) {
+  if (!isInsideDome(point)) {
+    return;
+  }
+
+  const cell = plasterCell(point);
+  if (plasterPhase === "spread") {
+    wetPlasterCells.add(cell);
+  } else if (wetPlasterCells.has(cell)) {
+    smoothedPlasterCells.add(cell);
+  }
+}
+
+function addPlasterSegment(start, end) {
+  const distance = Math.hypot(end.x - start.x, end.y - start.y);
+  const steps = Math.max(1, Math.ceil(distance / 12));
+  const stroke = plasterStrokes[plasterStrokes.length - 1];
+
+  for (let step = 1; step <= steps; step += 1) {
+    const progress = step / steps;
+    const point = {
+      x: start.x + (end.x - start.x) * progress,
+      y: start.y + (end.y - start.y) * progress
+    };
+    stroke.points.push(point);
+    recordPlasterPoint(point);
+  }
+}
+
+function drawPlaster() {
+  if (plasterStrokes.length === 0) {
+    return;
+  }
+
+  context.save();
+  traceDome();
+  context.clip();
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  for (const stroke of plasterStrokes) {
+    if (stroke.points.length === 1) {
+      context.beginPath();
+      context.arc(stroke.points[0].x, stroke.points[0].y, 12, 0, Math.PI * 2);
+      context.fillStyle =
+        stroke.phase === "spread" ? "rgba(238, 219, 177, 0.78)" : "rgba(255, 246, 221, 0.48)";
+      context.fill();
+      continue;
+    }
+
+    context.beginPath();
+    context.moveTo(stroke.points[0].x, stroke.points[0].y);
+    for (let index = 1; index < stroke.points.length; index += 1) {
+      context.lineTo(stroke.points[index].x, stroke.points[index].y);
+    }
+    context.strokeStyle =
+      stroke.phase === "spread" ? "rgba(238, 219, 177, 0.78)" : "rgba(255, 246, 221, 0.52)";
+    context.lineWidth = stroke.phase === "spread" ? 24 : 27;
+    context.stroke();
+
+    if (stroke.phase === "smooth") {
+      context.beginPath();
+      context.moveTo(stroke.points[0].x, stroke.points[0].y);
+      for (let index = 1; index < stroke.points.length; index += 1) {
+        context.lineTo(stroke.points[index].x, stroke.points[index].y);
+      }
+      context.strokeStyle = "rgba(255, 251, 232, 0.34)";
+      context.lineWidth = 4;
+      context.stroke();
+    }
+  }
+
+  if (plasterDrag) {
+    const glow = context.createRadialGradient(
+      plasterDrag.lastPoint.x,
+      plasterDrag.lastPoint.y,
+      1,
+      plasterDrag.lastPoint.x,
+      plasterDrag.lastPoint.y,
+      34
+    );
+    glow.addColorStop(0, "rgba(255, 243, 210, 0.7)");
+    glow.addColorStop(1, "rgba(255, 243, 210, 0)");
+    context.fillStyle = glow;
+    context.fillRect(
+      plasterDrag.lastPoint.x - 34,
+      plasterDrag.lastPoint.y - 34,
+      68,
+      68
+    );
+  }
+  context.restore();
+}
+
+function updateScaffoldPlatform(deltaTime) {
+  const goldNode = railNodes.find((node) => node.id === "gold");
+  const blueNode = railNodes.find((node) => node.id === "blue");
+  const aligned = goldNode.column === blueNode.column;
+  const targetColumn = (goldNode.column + blueNode.column) / 2;
+  platformColumn += (targetColumn - platformColumn) * Math.min(1, deltaTime * 4);
+  if (Math.abs(targetColumn - platformColumn) < 0.004) {
+    platformColumn = targetColumn;
+  }
+
+  const synchronized = aligned && platformColumn === targetColumn;
+  if (synchronized && !platformSynchronized) {
+    playSynchronizationChime();
+    setInteractionMessage("Scaffold synchronized — chime!", "#ffe6a4");
+  } else if (!synchronized && platformSynchronized) {
+    setInteractionMessage("Scaffold out of sync — align the node columns.", "#ffbd9f");
+  }
+  platformSynchronized = synchronized;
+}
+
+function scaffoldPlatformX() {
+  const leftIndex = Math.floor(platformColumn);
+  const rightIndex = Math.min(leftIndex + 1, PLATFORM_POSITIONS.length - 1);
+  const progress = platformColumn - leftIndex;
+  return PLATFORM_POSITIONS[leftIndex] +
+    (PLATFORM_POSITIONS[rightIndex] - PLATFORM_POSITIONS[leftIndex]) * progress;
+}
+
+function drawScaffoldPlatform(elapsed) {
+  const x = scaffoldPlatformX();
+  const y = 376;
+
+  if (platformSynchronized) {
+    const glow = context.createRadialGradient(x, y + 12, 6, x, y + 12, 112);
+    glow.addColorStop(0, `rgba(255, 218, 133, ${0.22 + Math.sin(elapsed * 4) * 0.05})`);
+    glow.addColorStop(1, "rgba(255, 218, 133, 0)");
+    context.fillStyle = glow;
+    context.fillRect(x - 112, y - 100, 224, 224);
+  }
+
+  drawWoodBeam(x - 43, y + 18, x - 43, 401, 7);
+  drawWoodBeam(x + 43, y + 18, x + 43, 401, 7);
+  context.fillStyle = "#49301e";
+  context.fillRect(x - 76, y - 2, 152, 27);
+  for (let plank = 0; plank < 3; plank += 1) {
+    context.fillStyle = ["#bb8450", "#d0a16a", "#a9703e"][plank];
+    context.fillRect(x - 72 + plank * 2, y + plank * 7, 144 - plank * 4, 7);
+    context.strokeStyle = "rgba(60, 38, 24, 0.72)";
+    context.lineWidth = 1;
+    context.strokeRect(x - 72 + plank * 2, y + plank * 7, 144 - plank * 4, 7);
+  }
+  for (const wheelX of [x - 43, x + 43]) {
+    context.beginPath();
+    context.arc(wheelX, 403, 8, 0, Math.PI * 2);
+    context.fillStyle = platformSynchronized ? "#f3d184" : "#98633a";
+    context.fill();
+    context.strokeStyle = "#483321";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+}
+
 function drawWorkshop(elapsed) {
   const room = context.createLinearGradient(0, 0, 0, GAME_HEIGHT);
   room.addColorStop(0, "#372b26");
@@ -439,6 +734,7 @@ function drawWorkshop(elapsed) {
   context.strokeStyle = "#d0b58b";
   context.lineWidth = 9;
   context.stroke();
+  drawPlaster();
 
   context.beginPath();
   context.arc(640, 92, 24, 0, Math.PI * 2);
@@ -502,6 +798,7 @@ function drawWorkshop(elapsed) {
   drawWoodBeam(500, 395, 365, 315, 10);
   drawWoodBeam(780, 395, 915, 315, 10);
   drawWoodBeam(915, 465, 780, 395, 10);
+  drawScaffoldPlatform(elapsed);
 
   drawStoneBlock(47, 622, 94, 47, "#9d8263");
   drawStoneBlock(135, 648, 115, 44, "#b39a77");
@@ -558,13 +855,26 @@ function drawTitle(elapsed) {
 
 function drawPlaying(elapsed) {
   const selectedNode = railNodes.find((node) => node.id === selectedNodeId);
-  drawPanel(32, 28, 405, 56, "#d6b179");
-  drawText("THE CUPOLA WORKSHOP", 52, 42, 17, "#fff1d6", 700);
-  drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 64, 10, selectedNode.glow, 700);
-  drawPanel(1060, 28, 188, 56, "#d6b179");
-  drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 49, 14, "#fff1d6", 700);
+  const nodesAligned = railNodes[0].column === railNodes[1].column;
+  const scaffoldStatus = platformSynchronized
+    ? "SCAFFOLD SYNCHRONIZED"
+    : nodesAligned
+      ? "PLATFORM MOVING"
+      : "ALIGN NODE COLUMNS";
+  const plasterStatus = !plasterToolEnabled
+    ? "P TO PICK UP TROWEL"
+    : plasterPhase === "spread"
+      ? "TROWEL · SPREAD WET PLASTER"
+      : "TROWEL · SMOOTH THE SURFACE";
+  drawPanel(32, 28, 405, 72, "#d6b179");
+  drawText("THE CUPOLA WORKSHOP", 52, 37, 17, "#fff1d6", 700);
+  drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
+  drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
+  drawPanel(1060, 28, 188, 72, "#d6b179");
+  drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 39, 13, "#fff1d6", 700);
+  drawText(scaffoldStatus, 1080, 64, 9, platformSynchronized ? "#ffe6a4" : "#e7c58b", 700);
   drawPanel(32, 650, 1216, 42, "#d6b179");
-  drawText("TAB / TAP NODE  ·  ARROWS / WASD MOVE  ·  DRAG & RELEASE TO SNAP", 52, 663, 11, "#fff1d6", 700);
+  drawText("TAB / TAP NODE  ·  ARROWS/WASD  ·  P TROWEL  ·  DRAG & RELEASE", 52, 663, 11, "#fff1d6", 700);
   drawText(interactionMessage, 730, 663, 11, interactionColor, 700);
 }
 
@@ -594,6 +904,12 @@ const states = {
     update(deltaTime) {
       stateElapsed += deltaTime;
       playTime += deltaTime;
+      updateScaffoldPlatform(deltaTime);
+      metronomeAccumulator += deltaTime;
+      while (metronomeAccumulator >= 0.5) {
+        metronomeAccumulator -= 0.5;
+        playMetronomeTick();
+      }
       // Add gameplay updates here. Call gameEngine.victory() or gameEngine.failure()
       // when the game's win or loss condition is reached.
     },
@@ -666,11 +982,13 @@ function transitionTo(nextState) {
     throw new Error(`Cannot transition from "${currentState}" to "${nextState}".`);
   }
 
-  if (nextState !== "playing" && dragState) {
-    if (canvas.hasPointerCapture(dragState.pointerId)) {
-      canvas.releasePointerCapture(dragState.pointerId);
+  if (nextState !== "playing" && (dragState || plasterDrag)) {
+    const activePointer = dragState || plasterDrag;
+    if (canvas.hasPointerCapture(activePointer.pointerId)) {
+      canvas.releasePointerCapture(activePointer.pointerId);
     }
     dragState = null;
+    plasterDrag = null;
     canvas.classList.remove("is-dragging");
   }
 
@@ -680,12 +998,22 @@ function transitionTo(nextState) {
 }
 
 function startGame() {
+  initializeAudio();
   playTime = 0;
   railNodes[0].column = 0;
   railNodes[0].row = 0;
   railNodes[1].column = RAIL_COLUMNS.length - 1;
   railNodes[1].row = RAIL_ROWS.length - 1;
   selectedNodeId = "gold";
+  platformColumn = 2;
+  platformSynchronized = false;
+  metronomeAccumulator = 0;
+  metronomeBeat = 0;
+  plasterToolEnabled = false;
+  plasterPhase = "spread";
+  plasterStrokes = [];
+  wetPlasterCells = new Set();
+  smoothedPlasterCells = new Set();
   setInteractionMessage("Gold + selected");
   transitionTo("playing");
 }
@@ -714,6 +1042,7 @@ function moveSelectedNode(columnDelta, rowDelta) {
     row >= RAIL_ROWS.length
   ) {
     setInteractionMessage("End of rail — choose another direction.", "#ffd982");
+    playWarningCrackle();
     return;
   }
 
@@ -725,11 +1054,13 @@ function moveSelectedNode(columnDelta, rowDelta) {
   );
   if (occupied) {
     setInteractionMessage("Junction occupied — choose another rail.", "#ff9c87");
+    playWarningCrackle();
     return;
   }
 
   node.column = column;
   node.row = row;
+  playNodeSlide();
   setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
 }
 
@@ -749,6 +1080,64 @@ function canvasPoint(event) {
   };
 }
 
+function togglePlasterTool() {
+  plasterToolEnabled = !plasterToolEnabled;
+  if (plasterToolEnabled) {
+    const action = plasterPhase === "spread" ? "spread wet plaster" : "smooth wet plaster";
+    setInteractionMessage(`Trowel ready · drag over the dome to ${action}.`, "#fff0c4");
+  } else {
+    setInteractionMessage("Trowel put away.", "#d9c8ad");
+  }
+}
+
+function beginPlasterStroke(event, point) {
+  plasterDrag = { pointerId: event.pointerId, lastPoint: point };
+  plasterStrokes.push({ phase: plasterPhase, points: [point] });
+  recordPlasterPoint(point);
+  canvas.setPointerCapture(event.pointerId);
+}
+
+function continuePlasterStroke(event) {
+  const point = canvasPoint(event);
+  if (!isInsideDome(point)) {
+    setInteractionMessage("Keep the trowel on the dome surface.", "#ffbd9f");
+    return;
+  }
+
+  addPlasterSegment(plasterDrag.lastPoint, point);
+  plasterDrag.lastPoint = point;
+}
+
+function finishPlasterStroke() {
+  plasterDrag = null;
+  if (plasterPhase === "spread") {
+    if (wetPlasterCells.size >= PLASTER_SPREAD_TARGET) {
+      plasterPhase = "smooth";
+      setInteractionMessage("Wet plaster spread · make a smoothing pass.", "#fff0c4");
+    } else {
+      setInteractionMessage(
+        `Spread plaster across more of the dome (${wetPlasterCells.size}/${PLASTER_SPREAD_TARGET}).`,
+        "#fff0c4"
+      );
+    }
+    return;
+  }
+
+  const requiredCells = Math.ceil(wetPlasterCells.size * PLASTER_SMOOTH_RATIO);
+  if (smoothedPlasterCells.size >= requiredCells) {
+    plasterStrokes = [];
+    wetPlasterCells = new Set();
+    smoothedPlasterCells = new Set();
+    plasterPhase = "spread";
+    setInteractionMessage("Plaster smoothed and reset · spread a fresh layer.", "#ffe6a4");
+  } else {
+    setInteractionMessage(
+      `Smooth the wet areas (${smoothedPlasterCells.size}/${requiredCells}).`,
+      "#fff0c4"
+    );
+  }
+}
+
 function updateDragPosition(event) {
   const projection = findRailProjection(canvasPoint(event));
   if (projection.distance > 34) {
@@ -757,6 +1146,9 @@ function updateDragPosition(event) {
     return;
   }
 
+  if (Math.hypot(projection.x - dragState.x, projection.y - dragState.y) > 4) {
+    playNodeSlide();
+  }
   dragState.onRail = true;
   dragState.x = projection.x;
   dragState.y = projection.y;
@@ -781,6 +1173,18 @@ function handlePointerDown(event) {
   }
 
   const point = canvasPoint(event);
+  if (plasterToolEnabled && isInsideDome(point)) {
+    event.preventDefault();
+    initializeAudio();
+    beginPlasterStroke(event, point);
+    canvas.classList.add("is-dragging");
+    canvas.focus();
+    return;
+  }
+  if (plasterToolEnabled) {
+    setInteractionMessage("Trowel can only be used on the dome.", "#ffbd9f");
+  }
+
   const hit = railNodes.find((node) => {
     const position = nodePosition(node);
     return Math.hypot(point.x - position.x, point.y - position.y) <= 32;
@@ -790,6 +1194,7 @@ function handlePointerDown(event) {
   }
 
   event.preventDefault();
+  initializeAudio();
   selectedNodeId = hit.id;
   const position = nodePosition(hit);
   dragState = {
@@ -807,6 +1212,11 @@ function handlePointerDown(event) {
 }
 
 function handlePointerMove(event) {
+  if (currentState === "playing" && plasterDrag?.pointerId === event.pointerId) {
+    event.preventDefault();
+    continuePlasterStroke(event);
+    return;
+  }
   if (currentState === "playing" && dragState?.pointerId === event.pointerId) {
     event.preventDefault();
     updateDragPosition(event);
@@ -814,6 +1224,14 @@ function handlePointerMove(event) {
 }
 
 function handlePointerUp(event) {
+  if (plasterDrag?.pointerId === event.pointerId) {
+    if (isInsideDome(canvasPoint(event))) {
+      continuePlasterStroke(event);
+    }
+    finishPlasterStroke();
+    canvas.classList.remove("is-dragging");
+    return;
+  }
   if (!dragState || dragState.pointerId !== event.pointerId) {
     return;
   }
@@ -823,6 +1241,7 @@ function handlePointerUp(event) {
   const node = railNodes.find((candidate) => candidate.id === drag.nodeId);
   if (!drag.onRail) {
     setInteractionMessage("Move canceled — stay on a rail.", "#ffbd9f");
+    playWarningCrackle();
   } else {
     const occupied = railNodes.some(
       (candidate) =>
@@ -835,7 +1254,11 @@ function handlePointerUp(event) {
     } else {
       node.column = drag.target.column;
       node.row = drag.target.row;
+      playNodeSlide();
       setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
+    }
+    if (occupied) {
+      playWarningCrackle();
     }
   }
 
@@ -844,6 +1267,12 @@ function handlePointerUp(event) {
 }
 
 function handlePointerCancel(event) {
+  if (plasterDrag?.pointerId === event.pointerId) {
+    plasterDrag = null;
+    canvas.classList.remove("is-dragging");
+    setInteractionMessage("Plaster stroke canceled.", "#ffbd9f");
+    return;
+  }
   if (dragState?.pointerId === event.pointerId) {
     dragState = null;
     canvas.classList.remove("is-dragging");
@@ -869,6 +1298,7 @@ function handleKeyDown(event) {
     activationKey ||
     key === "escape" ||
     key === "r" ||
+    (currentState === "playing" && key === "p") ||
     (currentState === "playing" && (movement || key === "tab"))
   ) {
     event.preventDefault();
@@ -886,6 +1316,8 @@ function handleKeyDown(event) {
       cycleSelectedNode(event.shiftKey);
     } else if (movement) {
       moveSelectedNode(movement[0], movement[1]);
+    } else if (key === "p") {
+      togglePlasterTool();
     }
   } else if (currentState === "paused") {
     if (activationKey || key === "escape") {

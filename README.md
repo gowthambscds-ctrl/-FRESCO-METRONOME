@@ -21,8 +21,15 @@ light. Connected horizontal and vertical brass rails form a junction grid across
 the floor, with distinct glowing gold (+) and blue (−) mosaic nodes. Select a
 node with Tab or click/tap it, move it with the arrow keys or WASD, or drag it
 along a rail and release to snap it to a junction. Nodes cannot occupy the same
-junction. Use Enter or Space to start, Escape to pause/resume, and the prompts
-on the terminal screens to retry or return to the title.
+junction. The scaffold glides toward the nodes' average column and chimes when
+both nodes align. A metronome ticks during play; node movement and invalid moves
+also have sound effects.
+
+Press P to pick up the trowel, then drag across the dome to spread wet plaster.
+Cover enough of the dome to begin the smoothing pass; smooth most of the wet
+areas to reset the surface for another layer. Use Enter or Space to start,
+Escape to pause/resume, and the prompts on the terminal screens to retry or
+return to the title.
 
 Add game rules to the `playing` state's `update(deltaTime)` function. When those
 rules determine the outcome, call `gameEngine.victory()` or `gameEngine.failure()`.
