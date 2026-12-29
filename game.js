@@ -29,6 +29,11 @@ const LEVELS = {
       gold: [280, 390, 500],
       blue: [780, 890, 1000]
     },
+    hazards: {
+      row: 1,
+      columnsPerSecond: 0.55,
+      collisionRadius: 36
+    },
     targets: {
       gold: { column: 2, row: 1 },
       blue: { column: 0, row: 1 }
@@ -111,6 +116,91 @@ function railLanes() {
   return currentLevel === 3
     ? [LEVELS[3].laneColumns.gold, LEVELS[3].laneColumns.blue]
     : [RAIL_COLUMNS];
+}
+
+function laneHazardColumn(nodeId) {
+  const columns = railColumnsForNode(nodeId);
+  const travelTime = (columns.length - 1) / LEVELS[3].hazards.columnsPerSecond;
+  const cycleTime = travelTime * 2;
+  const phaseOffset = nodeId === "blue" ? travelTime : 0;
+  const phase = (playTime + phaseOffset) % cycleTime;
+  return phase <= travelTime
+    ? phase * LEVELS[3].hazards.columnsPerSecond
+    : (cycleTime - phase) * LEVELS[3].hazards.columnsPerSecond;
+}
+
+function laneHazardX(nodeId) {
+  const columns = railColumnsForNode(nodeId);
+  const position = laneHazardColumn(nodeId);
+  const leftIndex = Math.floor(position);
+  const rightIndex = Math.min(leftIndex + 1, columns.length - 1);
+  const progress = position - leftIndex;
+  return columns[leftIndex] + (columns[rightIndex] - columns[leftIndex]) * progress;
+}
+
+function drawLaneHazard(nodeId, elapsed) {
+  const x = laneHazardX(nodeId);
+  const y = RAIL_ROWS[LEVELS[3].hazards.row];
+  const glow = context.createRadialGradient(x, y, 2, x, y, 42);
+  glow.addColorStop(0, "rgba(255, 139, 82, 0.48)");
+  glow.addColorStop(1, "rgba(255, 139, 82, 0)");
+  context.fillStyle = glow;
+  context.fillRect(x - 42, y - 42, 84, 84);
+
+  context.save();
+  context.shadowBlur = 8 + Math.sin(elapsed * 8) * 2;
+  context.shadowColor = "#e87950";
+  context.fillStyle = "#665543";
+  context.fillRect(x - 24, y - 15, 48, 25);
+  context.strokeStyle = "#d7b778";
+  context.lineWidth = 3;
+  context.strokeRect(x - 24, y - 15, 48, 25);
+  context.fillStyle = "#d7b778";
+  context.fillRect(x - 16, y - 10, 32, 4);
+  for (const wheelX of [x - 15, x + 15]) {
+    context.beginPath();
+    context.arc(wheelX, y + 12, 6, 0, Math.PI * 2);
+    context.fillStyle = "#32271f";
+    context.fill();
+    context.strokeStyle = "#e6c88e";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+  context.restore();
+}
+
+function updateLaneHazards() {
+  if (currentLevel !== 3) {
+    return;
+  }
+
+  const { row, collisionRadius } = LEVELS[3].hazards;
+  const struckNodes = railNodes.filter((node) => {
+    if (node.row !== row || dragState?.nodeId === node.id) {
+      return false;
+    }
+    const nodeX = railColumnsForNode(node.id)[node.column];
+    return Math.abs(nodeX - laneHazardX(node.id)) <= collisionRadius;
+  });
+
+  if (struckNodes.length === 0) {
+    return;
+  }
+
+  for (const node of struckNodes) {
+    node.column = node.id === "gold" ? 0 : RAIL_COLUMNS.length - 1;
+    node.row = node.id === "gold" ? 0 : RAIL_ROWS.length - 1;
+  }
+  synchronizationTimer = 0;
+  synchronizationChimePlayed = false;
+  platformSynchronized = false;
+  playWarningCrackle();
+  const struckLabels = struckNodes.map((node) => node.label).join(" and ");
+  guidedHint =
+    struckNodes.length === 1
+      ? `Avoid the carts; send ${struckLabels} back to its target.`
+      : "Avoid the carts and return both charges to their targets.";
+  setInteractionMessage(`${struckLabels} hit a cart and returned to start.`, "#ff9c87");
 }
 
 function initializeAudio() {
@@ -569,6 +659,11 @@ function drawRailNetwork(elapsed) {
     drawSplitLaneGuide("blue", "RIGHT VAULT · BLUE −", "#91dcff");
   }
   drawRailNodes(elapsed);
+  if (currentLevel === 3) {
+    for (const node of railNodes) {
+      drawLaneHazard(node.id, elapsed);
+    }
+  }
 }
 
 function isInsideDome(point) {
@@ -1056,7 +1151,7 @@ function drawTitle(elapsed) {
       ? "Smooth plaster, then slide both charges on the beat."
       : currentLevel === 2
         ? "Guide the transfer bridge across three rail levels."
-        : "Route each charge to its own vault target.",
+        : "Dodge moving carts and reach both vault targets.",
     100,
     237,
     15,
@@ -1165,6 +1260,7 @@ const states = {
     update(deltaTime) {
       stateElapsed += deltaTime;
       playTime += deltaTime;
+      updateLaneHazards();
       updateScaffoldPlatform(deltaTime);
       metronomeAccumulator += deltaTime;
       const beatInterval = getMetronomeInterval();
@@ -1281,7 +1377,7 @@ function startGame(level = currentLevel) {
   canvas.setAttribute(
     "aria-label",
     currentLevel === 3
-      ? `Level 3: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Move each charge along its separate lane to its marked target platform.`
+      ? `Level 3: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Avoid moving carts and guide each charge along its separate lane to its marked target platform.`
       : `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Align opposite-charge nodes to connect the scaffold platforms.`
   );
   initializeAudio();
@@ -1310,13 +1406,13 @@ function startGame(level = currentLevel) {
       ? "Press P, then drag over the arch to spread plaster."
       : currentLevel === 2
         ? `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`
-        : "Gold + to the left target; Blue − to the right target.";
+        : "Dodge the carts; guide both charges to their targets.";
   setInteractionMessage(
     currentLevel === 1
       ? "Gold + selected"
       : currentLevel === 2
         ? `Tempo changed: ${LEVELS[currentLevel].tempoBpm} BPM`
-        : "Split lanes active. Gold + selected"
+        : "Carts patrol both lanes. Gold + selected"
   );
   transitionTo("playing");
 }
@@ -1349,7 +1445,7 @@ function refreshGuidedHint() {
   } else {
     guidedHint =
       currentLevel === 3
-        ? "Send Gold + and Blue − to their marked lane targets."
+      ? "Avoid the carts; send both charges to their marked targets."
         : "Align Gold + and Blue − in one column.";
   }
 }
@@ -1365,7 +1461,7 @@ function recordNodeMovement(node) {
   if (distanceToBeat <= getRhythmWindow()) {
     rhythmLessonComplete = true;
     guidedHint = currentLevel === 3
-      ? "Good rhythm! Continue to the marked lane targets."
+      ? "Good rhythm! Dodge carts on the way to your target."
       : plasterLessonComplete
         ? "Good rhythm! Align both charges in one column."
         : "Good rhythm! Next, spread and smooth the plaster.";

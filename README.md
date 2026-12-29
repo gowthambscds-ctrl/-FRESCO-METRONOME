@@ -31,7 +31,9 @@ indicator and rhythm timing adjusted to match. Node movement and invalid moves
 also have sound effects. Level 3, "Split-Lane Vaults," separates the rails into
 left and right lanes. Each charge can move only on its own lane, and its
 scaffold platform follows it to a marked inner target; reach both target
-junctions to complete the vault.
+junctions together to complete the vault. Moving carts patrol the center rails;
+a collision returns only the struck charge to its lane start and resets the
+synchronization attempt.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
