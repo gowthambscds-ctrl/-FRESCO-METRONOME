@@ -15,7 +15,26 @@ server with Ctrl+C.
 Restore the workshop's dome by guiding opposite-charge mosaic nodes along the
 scaffold rails. Move near the metronome tick to satisfy rhythm lessons, align
 the nodes and platforms, and follow the in-game guide. Level 1 also teaches
-spreading and smoothing plaster with the trowel.
+spreading and smoothing plaster with the trowel. Its slower 90 BPM beat, wider
+timing window, shorter synchronization hold, and reduced plaster requirement
+make it a forgiving introduction.
+
+### Quick start: Level 1
+
+1. Choose **Continue** (or open the Journey Map and start Level 1).
+2. Press **P**. Drag one broad horizontal stroke across the dome, then a second
+   nearby stroke. When the hint says the plaster is ready, retrace one of those
+   wet strokes to smooth the plaster. Press **P** to put the trowel away.
+3. Move **Gold +** one junction right with **Right Arrow** or **D**. Wait for
+   the metronome tick and try to time the move near it.
+4. Press **Tab** to select **Blue −**, then move it one junction left with
+   **Left Arrow** or **A**. When both nodes reach the middle column, the
+   scaffold synchronizes and the level clears.
+
+The rhythm window in Level 1 is deliberately generous and the metronome is
+slower. Off-beat moves are allowed; make one move near a tick to finish the
+rhythm lesson. Getting at least one move on beat also finds Level 1's optional
+hidden star.
 
 | Level | Workshop | Challenge |
 | --- | --- | --- |
@@ -52,7 +71,7 @@ zero. The Journey Map shows each level's best score and earned badges.
 
 Each level has a hidden optional star challenge:
 
-1. Make at least three on-beat moves in Level 1.
+1. Make at least one on-beat move in Level 1.
 2. Make at least four on-beat moves in Level 2.
 3. Clear Level 3 without a cart collision.
 4. Make at least six on-beat moves across all three cadence phases in Level 4.

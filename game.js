@@ -17,7 +17,7 @@ const LEVELS = {
   1: {
     name: "Apprentice's Arch",
     rows: [565, 625],
-    tempoBpm: 120
+    tempoBpm: 90
   },
   2: {
     name: "Nave Scaffolds",
@@ -61,8 +61,8 @@ let RAIL_ROWS = [...LEVELS[1].rows];
 const PLATFORM_POSITIONS = [420, 640, 860];
 const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
-const PLASTER_SPREAD_TARGET = 26;
-const PLASTER_SMOOTH_RATIO = 0.75;
+const PLASTER_SPREAD_TARGET = 16;
+const PLASTER_SMOOTH_RATIO = 0.5;
 const PROGRESS_STORAGE_KEY = "fresco-metronome-progress-v2";
 const LEGACY_PROGRESS_STORAGE_KEY = "fresco-metronome-unlocked-level";
 const LEVEL_COUNT = Object.keys(LEVELS).length;
@@ -361,7 +361,7 @@ function getMetronomeInterval() {
 }
 
 function getRhythmWindow() {
-  return getMetronomeInterval() * 0.22;
+  return getMetronomeInterval() * (currentLevel === 1 ? 0.4 : 0.22);
 }
 
 function railColumnsForNode(nodeId) {
@@ -1183,7 +1183,8 @@ function updateScaffoldPlatform(deltaTime) {
       );
     }
     synchronizationTimer += deltaTime;
-    if (synchronizationTimer >= 1.2 && currentState === "playing") {
+    const holdDuration = currentLevel === 1 ? 0.65 : 1.2;
+    if (synchronizationTimer >= holdDuration && currentState === "playing") {
       gameEngine.victory();
     }
   } else {
@@ -2127,7 +2128,7 @@ function startGame(level = currentLevel) {
   rhythmLessonComplete = currentLevel >= 2 && currentLevel !== 4;
   guidedHint =
     currentLevel === 1
-      ? "Press P, then drag over the arch to spread plaster."
+      ? "Easy: press P and drag a few strokes, then smooth."
       : currentLevel === 2
         ? `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`
         : currentLevel === 3
@@ -2157,7 +2158,7 @@ function calculateLevelScore() {
 
 function meetsSecretStarObjective(level) {
   if (level === 1) {
-    return onBeatMoves >= 3;
+    return onBeatMoves >= 1;
   }
   if (level === 2) {
     return onBeatMoves >= 4;
@@ -2277,13 +2278,15 @@ function refreshGuidedHint() {
   if (!plasterLessonComplete) {
     guidedHint =
       plasterPhase === "spread"
-        ? "P + drag: spread wet plaster across the arch."
-        : "Make a steady pass over the wet plaster.";
+        ? `Easy plaster: drag across more of the arch (${wetPlasterCells.size}/${PLASTER_SPREAD_TARGET}).`
+        : "Easy smoothing: retrace half of the wet plaster.";
   } else if (!rhythmLessonComplete) {
     guidedHint =
       currentLevel === 4
         ? `Match one on-beat move at each tempo (${cadenceStagesHit.size}/3).`
-        : "Listen for the tick, then slide a node on the beat.";
+        : currentLevel === 1
+          ? "Easy rhythm: move either node near one metronome tick."
+          : "Listen for the tick, then slide a node on the beat.";
   } else {
     guidedHint =
       currentLevel === 3
