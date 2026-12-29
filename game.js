@@ -1,5 +1,5 @@
 const canvas = document.querySelector("#game-canvas");
-const context = canvas?.getContext("2d");
+let context = canvas?.getContext("2d");
 
 if (!canvas || !context) {
   throw new Error("The game canvas could not be initialized.");
@@ -7,6 +7,9 @@ if (!canvas || !context) {
 
 const GAME_WIDTH = 1280;
 const GAME_HEIGHT = 720;
+let workshopBackgroundLayer = null;
+let workshopForegroundLayer = null;
+let workshopLayerPixelRatio = 0;
 const FIXED_DELTA = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
@@ -46,6 +49,12 @@ const LEVELS = {
     tempoPattern: [132, 150, 120],
     beatsPerTempo: 8
   }
+};
+const LEVEL_GUIDE_TITLES = {
+  1: "APPRENTICE'S GUIDE",
+  2: "NAVE GUIDE",
+  3: "SPLIT-LANE GUIDE",
+  4: "SHIFTING CADENCE"
 };
 const RAIL_COLUMNS = [420, 640, 860];
 let RAIL_ROWS = [...LEVELS[1].rows];
@@ -626,6 +635,11 @@ function playSynchronizationChime() {
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  if (pixelRatio !== workshopLayerPixelRatio) {
+    workshopBackgroundLayer = null;
+    workshopForegroundLayer = null;
+    workshopLayerPixelRatio = pixelRatio;
+  }
 
   canvas.width = Math.round(bounds.width * pixelRatio);
   canvas.height = Math.round(bounds.height * pixelRatio);
@@ -1263,7 +1277,7 @@ function drawTransferBridge(upperX, lowerX) {
   }
 }
 
-function drawWorkshop(elapsed) {
+function drawWorkshopBackgroundLayer() {
   const room = context.createLinearGradient(0, 0, 0, GAME_HEIGHT);
   room.addColorStop(0, "#372b26");
   room.addColorStop(0.58, "#725640");
@@ -1334,18 +1348,6 @@ function drawWorkshop(elapsed) {
   context.strokeStyle = "#d0b58b";
   context.lineWidth = 9;
   context.stroke();
-  drawPlaster();
-
-  context.beginPath();
-  context.arc(640, 92, 24, 0, Math.PI * 2);
-  context.fillStyle = "#433328";
-  context.fill();
-  context.beginPath();
-  context.arc(640, 92, 14, 0, Math.PI * 2);
-  context.fillStyle = "#f4c77d";
-  context.globalAlpha = 0.7 + Math.sin(elapsed * 2) * 0.08;
-  context.fill();
-  context.globalAlpha = 1;
 
   for (const x of [258, 1002]) {
     const column = context.createLinearGradient(x, 0, x + 48, 0);
@@ -1379,9 +1381,9 @@ function drawWorkshop(elapsed) {
     context.lineTo(x, GAME_HEIGHT);
     context.stroke();
   }
+}
 
-  drawRailNetwork(elapsed);
-
+function drawWorkshopForegroundLayer() {
   for (const y of [475, 395, 315, 235]) {
     drawWoodBeam(352, y, 928, y, 17);
     for (let x = 390; x < 920; x += 92) {
@@ -1398,26 +1400,6 @@ function drawWorkshop(elapsed) {
   drawWoodBeam(500, 395, 365, 315, 10);
   drawWoodBeam(780, 395, 915, 315, 10);
   drawWoodBeam(915, 465, 780, 395, 10);
-  if (currentLevel === 2 || currentLevel === 4) {
-    const upperX = scaffoldPlatformX(platformColumn);
-    const lowerX = scaffoldPlatformX(transferPlatformColumn);
-    drawTransferBridge(upperX, lowerX);
-    drawScaffoldPlatform(elapsed, platformColumn, 326, 395);
-    drawScaffoldPlatform(elapsed, transferPlatformColumn, 407, 475);
-  } else if (currentLevel === 3) {
-    drawScaffoldPlatform(elapsed, platformColumn, 366, 435, platformSynchronized, "gold");
-    drawScaffoldPlatform(
-      elapsed,
-      transferPlatformColumn,
-      366,
-      435,
-      platformSynchronized,
-      "blue"
-    );
-  } else {
-    drawScaffoldPlatform(elapsed);
-  }
-
   drawStoneBlock(47, 622, 94, 47, "#9d8263");
   drawStoneBlock(135, 648, 115, 44, "#b39a77");
   drawStoneBlock(1100, 620, 112, 48, "#a48a69");
@@ -1438,6 +1420,76 @@ function drawWorkshop(elapsed) {
   context.closePath();
   context.fillStyle = "#d89a4f";
   context.fill();
+}
+
+function createWorkshopLayer(drawLayer) {
+  const pixelRatio = workshopLayerPixelRatio || 1;
+  const layer = document.createElement("canvas");
+  layer.width = Math.round(GAME_WIDTH * pixelRatio);
+  layer.height = Math.round(GAME_HEIGHT * pixelRatio);
+  const layerContext = layer.getContext("2d");
+  if (!layerContext) {
+    throw new Error("A workshop background layer could not be initialized.");
+  }
+
+  const visibleContext = context;
+  context = layerContext;
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  try {
+    drawLayer();
+  } finally {
+    context = visibleContext;
+  }
+  return layer;
+}
+
+function ensureWorkshopLayers() {
+  if (!workshopBackgroundLayer || !workshopForegroundLayer) {
+    const background = createWorkshopLayer(drawWorkshopBackgroundLayer);
+    const foreground = createWorkshopLayer(drawWorkshopForegroundLayer);
+    workshopBackgroundLayer = background;
+    workshopForegroundLayer = foreground;
+  }
+}
+
+function drawWorkshop(elapsed) {
+  ensureWorkshopLayers();
+  context.drawImage(workshopBackgroundLayer, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+  drawPlaster();
+
+  context.beginPath();
+  context.arc(640, 92, 24, 0, Math.PI * 2);
+  context.fillStyle = "#433328";
+  context.fill();
+  context.beginPath();
+  context.arc(640, 92, 14, 0, Math.PI * 2);
+  context.fillStyle = "#f4c77d";
+  context.globalAlpha = 0.7 + Math.sin(elapsed * 2) * 0.08;
+  context.fill();
+  context.globalAlpha = 1;
+
+  drawRailNetwork(elapsed);
+  context.drawImage(workshopForegroundLayer, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+  if (currentLevel === 2 || currentLevel === 4) {
+    const upperX = scaffoldPlatformX(platformColumn);
+    const lowerX = scaffoldPlatformX(transferPlatformColumn);
+    drawTransferBridge(upperX, lowerX);
+    drawScaffoldPlatform(elapsed, platformColumn, 326, 395);
+    drawScaffoldPlatform(elapsed, transferPlatformColumn, 407, 475);
+  } else if (currentLevel === 3) {
+    drawScaffoldPlatform(elapsed, platformColumn, 366, 435, platformSynchronized, "gold");
+    drawScaffoldPlatform(
+      elapsed,
+      transferPlatformColumn,
+      366,
+      435,
+      platformSynchronized,
+      "blue"
+    );
+  } else {
+    drawScaffoldPlatform(elapsed);
+  }
+
   context.fillStyle = "#ffe6ae";
   context.globalAlpha = 0.75 + Math.sin(elapsed * 5) * 0.12;
   context.fillRect(1068, 273, 20, 25);
@@ -1818,18 +1870,12 @@ function drawPlaying(elapsed) {
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
   drawPanel(465, 28, 430, 72, "#d6b179");
-  const guideTitle = {
-    1: "APPRENTICE'S GUIDE",
-    2: "NAVE GUIDE",
-    3: "SPLIT-LANE GUIDE",
-    4: "SHIFTING CADENCE"
-  }[currentLevel];
   const tempoLabel =
     currentLevel === 4
       ? `NOW ${getCurrentTempoBpm()} → NEXT ${getNextTempoBpm()} BPM · ${getCadenceBeatsRemaining()} BEATS`
       : `${getCurrentTempoBpm()} BPM`;
   drawText(
-    `${guideTitle} · ${tempoLabel}`,
+    `${LEVEL_GUIDE_TITLES[currentLevel]} · ${tempoLabel}`,
     485,
     38,
     9,
@@ -1916,8 +1962,6 @@ const states = {
         metronomeAccumulator -= getMetronomeInterval();
         playMetronomeTick();
       }
-      // Add gameplay updates here. Call gameEngine.victory() or gameEngine.failure()
-      // when the game's win or loss condition is reached.
     },
     render(elapsed) {
       drawWorkshop(elapsed);
