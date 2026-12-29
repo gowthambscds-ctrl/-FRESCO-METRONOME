@@ -15,9 +15,10 @@ to a 16:9 display area. Its backing resolution follows the display pixel ratio
 ## Game loop and states
 
 `game.js` runs fixed 1/60-second updates and renders every animation frame. The
-engine includes title, playing, paused, victory, and failure screens. Use Enter
-or Space to start, Escape to pause/resume, and the prompts on the terminal screens
-to retry or return to the title.
+engine includes title, playing, paused, victory, and failure screens in a
+Renaissance dome workshop scene with stone arches, wooden scaffolds, and warm
+light. Use Enter or Space to start, Escape to pause/resume, and the prompts on
+the terminal screens to retry or return to the title.
 
 Add game rules to the `playing` state's `update(deltaTime)` function. When those
 rules determine the outcome, call `gameEngine.victory()` or `gameEngine.failure()`.

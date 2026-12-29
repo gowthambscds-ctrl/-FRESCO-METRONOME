@@ -10,16 +10,6 @@ const GAME_HEIGHT = 720;
 const FIXED_DELTA = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
-const COLORS = {
-  background: "#080d17",
-  panel: "#111827",
-  text: "#f8fafc",
-  muted: "#aab6ca",
-  cyan: "#67e8f9",
-  violet: "#a78bfa",
-  green: "#86efac",
-  red: "#fda4af"
-};
 
 let currentState = "title";
 let accumulator = 0;
@@ -43,65 +33,286 @@ function resizeCanvas() {
   );
 }
 
-function drawBackdrop(accent, elapsed) {
-  const gradient = context.createLinearGradient(0, 0, GAME_WIDTH, GAME_HEIGHT);
-  gradient.addColorStop(0, COLORS.background);
-  gradient.addColorStop(1, COLORS.panel);
-  context.fillStyle = gradient;
+function traceDome() {
+  context.beginPath();
+  context.moveTo(330, 448);
+  context.bezierCurveTo(330, 245, 458, 82, 640, 82);
+  context.bezierCurveTo(822, 82, 950, 245, 950, 448);
+  context.closePath();
+}
+
+function drawArchWindow(x, width, height) {
+  const base = 546;
+  const top = base - height;
+  const archHeight = width * 0.55;
+  const opening = context.createLinearGradient(x, top, x + width, base);
+  opening.addColorStop(0, "#291f1b");
+  opening.addColorStop(0.55, "#855739");
+  opening.addColorStop(1, "#e6a55e");
+
+  context.beginPath();
+  context.moveTo(x, base);
+  context.lineTo(x, top + archHeight);
+  context.quadraticCurveTo(x, top, x + width / 2, top);
+  context.quadraticCurveTo(x + width, top, x + width, top + archHeight);
+  context.lineTo(x + width, base);
+  context.closePath();
+  context.fillStyle = opening;
+  context.fill();
+  context.strokeStyle = "#c3a47b";
+  context.lineWidth = 12;
+  context.stroke();
+
+  context.strokeStyle = "rgba(246, 202, 139, 0.42)";
+  context.lineWidth = 3;
+  context.beginPath();
+  context.moveTo(x + width / 2, top + 8);
+  context.lineTo(x + width / 2, base);
+  context.moveTo(x + 12, base - 74);
+  context.lineTo(x + width - 12, base - 74);
+  context.stroke();
+}
+
+function drawStoneBlock(x, y, width, height, shade) {
+  context.beginPath();
+  context.moveTo(x + 3, y + 5);
+  context.lineTo(x + width - 7, y);
+  context.lineTo(x + width, y + height - 5);
+  context.lineTo(x + 8, y + height);
+  context.closePath();
+  context.fillStyle = shade;
+  context.fill();
+  context.strokeStyle = "rgba(55, 43, 33, 0.68)";
+  context.lineWidth = 2;
+  context.stroke();
+  context.strokeStyle = "rgba(255, 226, 177, 0.28)";
+  context.beginPath();
+  context.moveTo(x + 8, y + 7);
+  context.lineTo(x + width - 10, y + 4);
+  context.stroke();
+}
+
+function drawWoodBeam(x1, y1, x2, y2, width) {
+  context.lineCap = "round";
+  context.beginPath();
+  context.moveTo(x1, y1);
+  context.lineTo(x2, y2);
+  context.strokeStyle = "#38251a";
+  context.lineWidth = width + 5;
+  context.stroke();
+  context.strokeStyle = "#98633a";
+  context.lineWidth = width;
+  context.stroke();
+  context.strokeStyle = "rgba(255, 205, 139, 0.36)";
+  context.lineWidth = Math.max(2, width * 0.12);
+  context.stroke();
+}
+
+function drawWorkshop(elapsed) {
+  const room = context.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+  room.addColorStop(0, "#372b26");
+  room.addColorStop(0.58, "#725640");
+  room.addColorStop(1, "#34261f");
+  context.fillStyle = room;
   context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-  const pulse = 0.08 + (Math.sin(elapsed * 1.8) + 1) * 0.035;
-  const glow = context.createRadialGradient(
-    GAME_WIDTH / 2,
-    280,
-    8,
-    GAME_WIDTH / 2,
-    280,
-    430
-  );
-  glow.addColorStop(0, `${accent}${Math.round(pulse * 255).toString(16).padStart(2, "0")}`);
-  glow.addColorStop(1, `${accent}00`);
-  context.fillStyle = glow;
-  context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  context.fillStyle = "#594536";
+  context.fillRect(0, 118, GAME_WIDTH, 432);
 
-  context.strokeStyle = "rgba(203, 213, 225, 0.055)";
-  context.lineWidth = 1;
-  for (let x = 40; x < GAME_WIDTH; x += 40) {
+  const sunlight = context.createLinearGradient(920, 110, 590, 560);
+  sunlight.addColorStop(0, "rgba(255, 220, 156, 0.36)");
+  sunlight.addColorStop(1, "rgba(255, 197, 113, 0)");
+  context.fillStyle = sunlight;
+  context.beginPath();
+  context.moveTo(865, 96);
+  context.lineTo(1030, 96);
+  context.lineTo(790, 565);
+  context.lineTo(535, 565);
+  context.closePath();
+  context.fill();
+
+  drawArchWindow(77, 170, 330);
+  drawArchWindow(1033, 170, 330);
+
+  const domeFill = context.createLinearGradient(640, 70, 640, 460);
+  domeFill.addColorStop(0, "#b99b72");
+  domeFill.addColorStop(0.55, "#8e7253");
+  domeFill.addColorStop(1, "#66503d");
+  traceDome();
+  context.fillStyle = domeFill;
+  context.fill();
+
+  context.save();
+  traceDome();
+  context.clip();
+  for (let radius = 60; radius <= 300; radius += 38) {
     context.beginPath();
-    context.moveTo(x, 0);
-    context.lineTo(x, GAME_HEIGHT);
+    context.ellipse(640, 448, radius, radius * 1.08, 0, Math.PI, Math.PI * 2);
+    context.strokeStyle = "rgba(55, 40, 29, 0.34)";
+    context.lineWidth = 2;
+    context.stroke();
+    context.beginPath();
+    context.ellipse(640, 448, radius, radius * 1.08 - 5, 0, Math.PI, Math.PI * 2);
+    context.strokeStyle = "rgba(239, 211, 164, 0.17)";
+    context.lineWidth = 2;
     context.stroke();
   }
-  for (let y = 40; y < GAME_HEIGHT; y += 40) {
+  for (let index = 0; index <= 8; index += 1) {
+    const footX = 350 + index * 72.5;
+    context.beginPath();
+    context.moveTo(640, 88);
+    context.quadraticCurveTo(640 + (footX - 640) * 0.55, 238, footX, 447);
+    context.strokeStyle = "rgba(66, 48, 34, 0.5)";
+    context.lineWidth = index % 2 === 0 ? 11 : 7;
+    context.stroke();
+    context.strokeStyle = "rgba(238, 210, 163, 0.27)";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+  context.restore();
+
+  traceDome();
+  context.strokeStyle = "#46382d";
+  context.lineWidth = 25;
+  context.stroke();
+  traceDome();
+  context.strokeStyle = "#d0b58b";
+  context.lineWidth = 9;
+  context.stroke();
+
+  context.beginPath();
+  context.arc(640, 92, 24, 0, Math.PI * 2);
+  context.fillStyle = "#433328";
+  context.fill();
+  context.beginPath();
+  context.arc(640, 92, 14, 0, Math.PI * 2);
+  context.fillStyle = "#f4c77d";
+  context.globalAlpha = 0.7 + Math.sin(elapsed * 2) * 0.08;
+  context.fill();
+  context.globalAlpha = 1;
+
+  for (const x of [258, 1002]) {
+    const column = context.createLinearGradient(x, 0, x + 48, 0);
+    column.addColorStop(0, "#5b4838");
+    column.addColorStop(0.45, "#c0a17a");
+    column.addColorStop(1, "#6a513c");
+    context.fillStyle = column;
+    context.fillRect(x, 188, 48, 365);
+    context.fillStyle = "#d0b58b";
+    context.fillRect(x - 12, 184, 72, 17);
+    context.fillRect(x - 12, 542, 72, 19);
+  }
+
+  const floor = context.createLinearGradient(0, 540, 0, GAME_HEIGHT);
+  floor.addColorStop(0, "#806447");
+  floor.addColorStop(1, "#392a22");
+  context.fillStyle = floor;
+  context.fillRect(0, 550, GAME_WIDTH, 170);
+  context.strokeStyle = "rgba(35, 25, 20, 0.48)";
+  context.lineWidth = 2;
+  for (let y = 575; y < GAME_HEIGHT; y += 35) {
     context.beginPath();
     context.moveTo(0, y);
     context.lineTo(GAME_WIDTH, y);
     context.stroke();
   }
+  for (let index = 0; index <= 12; index += 1) {
+    const x = index * 110;
+    context.beginPath();
+    context.moveTo(640 + (x - 640) * 0.13, 550);
+    context.lineTo(x, GAME_HEIGHT);
+    context.stroke();
+  }
+
+  for (const y of [475, 395, 315, 235]) {
+    drawWoodBeam(352, y, 928, y, 17);
+    for (let x = 390; x < 920; x += 92) {
+      context.beginPath();
+      context.arc(x, y + 1, 3, 0, Math.PI * 2);
+      context.fillStyle = "#d4a36b";
+      context.fill();
+    }
+  }
+  for (const x of [365, 500, 780, 915]) {
+    drawWoodBeam(x, 205, x, 548, 15);
+  }
+  drawWoodBeam(365, 465, 500, 395, 10);
+  drawWoodBeam(500, 395, 365, 315, 10);
+  drawWoodBeam(780, 395, 915, 315, 10);
+  drawWoodBeam(915, 465, 780, 395, 10);
+
+  drawStoneBlock(47, 622, 94, 47, "#9d8263");
+  drawStoneBlock(135, 648, 115, 44, "#b39a77");
+  drawStoneBlock(1100, 620, 112, 48, "#a48a69");
+  drawStoneBlock(1015, 656, 105, 38, "#b9a07b");
+  drawStoneBlock(1090, 574, 83, 42, "#c1a883");
+
+  const lampGlow = context.createRadialGradient(1078, 291, 4, 1078, 291, 98);
+  lampGlow.addColorStop(0, "rgba(255, 205, 115, 0.55)");
+  lampGlow.addColorStop(1, "rgba(255, 174, 76, 0)");
+  context.fillStyle = lampGlow;
+  context.fillRect(980, 190, 196, 196);
+  drawWoodBeam(1078, 174, 1078, 266, 6);
+  context.beginPath();
+  context.moveTo(1060, 267);
+  context.lineTo(1096, 267);
+  context.lineTo(1090, 305);
+  context.lineTo(1066, 305);
+  context.closePath();
+  context.fillStyle = "#d89a4f";
+  context.fill();
+  context.fillStyle = "#ffe6ae";
+  context.globalAlpha = 0.75 + Math.sin(elapsed * 5) * 0.12;
+  context.fillRect(1068, 273, 20, 25);
+  context.globalAlpha = 1;
 }
 
-function drawCenteredText(text, y, size, color, weight = 500) {
+function drawText(text, x, y, size, color, weight = 500) {
   context.fillStyle = color;
-  context.font = `${weight} ${size}px system-ui, sans-serif`;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(text, GAME_WIDTH / 2, y, GAME_WIDTH - 120);
+  context.font = `${weight} ${size}px Georgia, serif`;
+  context.textAlign = "left";
+  context.textBaseline = "top";
+  context.fillText(text, x, y);
 }
 
-function drawScreen({ accent, label, title, subtitle, prompt, elapsed }) {
-  drawBackdrop(accent, elapsed);
+function drawPanel(x, y, width, height, accent) {
+  context.fillStyle = "rgba(27, 21, 18, 0.88)";
+  context.fillRect(x, y, width, height);
+  context.strokeStyle = accent;
+  context.lineWidth = 2;
+  context.strokeRect(x, y, width, height);
+}
 
-  context.fillStyle = accent;
-  context.font = "700 14px system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(label.toUpperCase(), GAME_WIDTH / 2, 220);
+function drawTitle(elapsed) {
+  drawPanel(70, 72, 480, 230, "#d6b179");
+  drawText("FLORENCE  ·  1480", 100, 99, 14, "#e7c58b", 700);
+  drawText("The Cupola", 100, 132, 44, "#fff1d6", 700);
+  drawText("Workshop", 100, 177, 44, "#fff1d6", 700);
+  drawText("Raise a Renaissance dome, stone by stone.", 100, 237, 16, "#d9c8ad");
+  context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
+  drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
+  context.globalAlpha = 1;
+}
 
-  drawCenteredText(title, 300, 64, COLORS.text, 700);
-  drawCenteredText(subtitle, 370, 20, COLORS.muted);
+function drawPlaying(elapsed) {
+  drawPanel(32, 28, 405, 56, "#d6b179");
+  drawText("THE CUPOLA WORKSHOP", 52, 42, 17, "#fff1d6", 700);
+  drawText("FLORENCE  ·  1480", 52, 64, 10, "#e7c58b", 700);
+  drawPanel(1060, 28, 188, 56, "#d6b179");
+  drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 49, 14, "#fff1d6", 700);
+  drawPanel(515, 650, 250, 38, "#d6b179");
+  drawText("ESC  ·  PAUSE", 586, 660, 13, "#fff1d6", 700);
+}
 
-  context.globalAlpha = 0.7 + (Math.sin(elapsed * 3) + 1) * 0.15;
-  drawCenteredText(prompt, 490, 15, accent, 650);
+function drawModal({ elapsed, accent, label, title, description, prompt }) {
+  context.fillStyle = "rgba(15, 13, 12, 0.56)";
+  context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  drawPanel(365, 218, 550, 285, accent);
+  drawText(label.toUpperCase(), 410, 254, 14, accent, 700);
+  drawText(title, 410, 291, 42, "#fff1d6", 700);
+  drawText(description, 410, 359, 17, "#d9c8ad");
+  context.globalAlpha = 0.8 + (Math.sin(elapsed * 3) + 1) * 0.1;
+  drawText(prompt, 410, 438, 13, accent, 700);
   context.globalAlpha = 1;
 }
 
@@ -111,14 +322,8 @@ const states = {
       stateElapsed += deltaTime;
     },
     render(elapsed) {
-      drawScreen({
-        accent: COLORS.cyan,
-        label: "Fresco Metronome",
-        title: "A new rhythm",
-        subtitle: "Your next game starts here.",
-        prompt: "PRESS ENTER OR SPACE TO START",
-        elapsed
-      });
+      drawWorkshop(elapsed);
+      drawTitle(elapsed);
     }
   },
   playing: {
@@ -129,26 +334,21 @@ const states = {
       // when the game's win or loss condition is reached.
     },
     render(elapsed) {
-      drawScreen({
-        accent: COLORS.cyan,
-        label: "Now playing",
-        title: "Game in progress",
-        subtitle: "Add gameplay to the playing state's update function.",
-        prompt: `ESC TO PAUSE  ·  ${playTime.toFixed(1)}s`,
-        elapsed
-      });
+      drawWorkshop(elapsed);
+      drawPlaying(playTime);
     }
   },
   paused: {
     update() {},
     render(elapsed) {
-      drawScreen({
-        accent: COLORS.violet,
+      drawWorkshop(elapsed);
+      drawModal({
+        elapsed,
+        accent: "#c4b5fd",
         label: "Paused",
         title: "Take a breath",
-        subtitle: "Your game is paused.",
-        prompt: "ENTER OR ESC TO RESUME  ·  R FOR TITLE",
-        elapsed
+        description: "The workshop is quiet for a moment.",
+        prompt: "ENTER OR ESC TO RESUME  ·  R FOR TITLE"
       });
     }
   },
@@ -157,13 +357,14 @@ const states = {
       stateElapsed += deltaTime;
     },
     render(elapsed) {
-      drawScreen({
-        accent: COLORS.green,
+      drawWorkshop(elapsed);
+      drawModal({
+        elapsed,
+        accent: "#86efac",
         label: "Level complete",
-        title: "Victory!",
-        subtitle: "You reached the win condition.",
-        prompt: "ENTER OR SPACE TO PLAY AGAIN  ·  ESC FOR TITLE",
-        elapsed
+        title: "A dome made whole",
+        description: "Your work will stand for generations.",
+        prompt: "ENTER OR SPACE TO PLAY AGAIN  ·  ESC FOR TITLE"
       });
     }
   },
@@ -172,13 +373,14 @@ const states = {
       stateElapsed += deltaTime;
     },
     render(elapsed) {
-      drawScreen({
-        accent: COLORS.red,
-        label: "Game over",
+      drawWorkshop(elapsed);
+      drawModal({
+        elapsed,
+        accent: "#fda4af",
+        label: "Work halted",
         title: "Try again",
-        subtitle: "You reached the loss condition.",
-        prompt: "ENTER OR SPACE TO RETRY  ·  ESC FOR TITLE",
-        elapsed
+        description: "The cupola still awaits its final stones.",
+        prompt: "ENTER OR SPACE TO RETRY  ·  ESC FOR TITLE"
       });
     }
   }
