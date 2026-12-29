@@ -10,6 +10,24 @@ const GAME_HEIGHT = 720;
 const FIXED_DELTA = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
+const RAIL_COLUMNS = [285, 440, 640, 840, 995];
+const RAIL_ROWS = [565, 625];
+const RAIL_ROUTE = [
+  { x: 285, y: 565 },
+  { x: 440, y: 565 },
+  { x: 640, y: 565 },
+  { x: 840, y: 565 },
+  { x: 995, y: 565 },
+  { x: 995, y: 625 },
+  { x: 840, y: 625 },
+  { x: 640, y: 625 },
+  { x: 440, y: 625 },
+  { x: 285, y: 625 }
+];
+const RAIL_LOOP_LENGTH = RAIL_ROUTE.reduce((length, point, index) => {
+  const next = RAIL_ROUTE[(index + 1) % RAIL_ROUTE.length];
+  return length + Math.hypot(next.x - point.x, next.y - point.y);
+}, 0);
 
 let currentState = "title";
 let accumulator = 0;
@@ -106,6 +124,107 @@ function drawWoodBeam(x1, y1, x2, y2, width) {
   context.strokeStyle = "rgba(255, 205, 139, 0.36)";
   context.lineWidth = Math.max(2, width * 0.12);
   context.stroke();
+}
+
+function drawRailSegment(start, end) {
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  const perpendicularX = -(end.y - start.y) / length;
+  const perpendicularY = (end.x - start.x) / length;
+
+  for (let distance = 0; distance <= length; distance += 28) {
+    const x = start.x + ((end.x - start.x) * distance) / length;
+    const y = start.y + ((end.y - start.y) * distance) / length;
+    context.beginPath();
+    context.moveTo(x - perpendicularX * 12, y - perpendicularY * 12);
+    context.lineTo(x + perpendicularX * 12, y + perpendicularY * 12);
+    context.strokeStyle = "#453326";
+    context.lineWidth = 6;
+    context.stroke();
+  }
+
+  for (const offset of [-6, 6]) {
+    const offsetX = perpendicularX * offset;
+    const offsetY = perpendicularY * offset;
+    context.beginPath();
+    context.moveTo(start.x + offsetX, start.y + offsetY);
+    context.lineTo(end.x + offsetX, end.y + offsetY);
+    context.strokeStyle = "#49331f";
+    context.lineWidth = 9;
+    context.stroke();
+    context.strokeStyle = "#d7b778";
+    context.lineWidth = 4;
+    context.stroke();
+    context.strokeStyle = "rgba(255, 237, 190, 0.75)";
+    context.lineWidth = 1;
+    context.stroke();
+  }
+}
+
+function getRailPosition(distance) {
+  let remaining = ((distance % RAIL_LOOP_LENGTH) + RAIL_LOOP_LENGTH) % RAIL_LOOP_LENGTH;
+
+  for (let index = 0; index < RAIL_ROUTE.length; index += 1) {
+    const start = RAIL_ROUTE[index];
+    const end = RAIL_ROUTE[(index + 1) % RAIL_ROUTE.length];
+    const segmentLength = Math.hypot(end.x - start.x, end.y - start.y);
+    if (remaining <= segmentLength) {
+      const progress = remaining / segmentLength;
+      return {
+        x: start.x + (end.x - start.x) * progress,
+        y: start.y + (end.y - start.y) * progress
+      };
+    }
+    remaining -= segmentLength;
+  }
+
+  return RAIL_ROUTE[0];
+}
+
+function drawRailNode(distance, color, radius) {
+  const { x, y } = getRailPosition(distance);
+  const glow = context.createRadialGradient(x, y, 1, x, y, radius * 3);
+  glow.addColorStop(0, color);
+  glow.addColorStop(1, "rgba(255, 210, 130, 0)");
+  context.fillStyle = glow;
+  context.fillRect(x - radius * 3, y - radius * 3, radius * 6, radius * 6);
+
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  context.fillStyle = "#4a3421";
+  context.fill();
+  context.beginPath();
+  context.arc(x, y, radius * 0.58, 0, Math.PI * 2);
+  context.fillStyle = color;
+  context.fill();
+}
+
+function drawRailNetwork(elapsed) {
+  for (const y of RAIL_ROWS) {
+    for (let column = 0; column < RAIL_COLUMNS.length - 1; column += 1) {
+      drawRailSegment(
+        { x: RAIL_COLUMNS[column], y },
+        { x: RAIL_COLUMNS[column + 1], y }
+      );
+    }
+  }
+  for (const x of RAIL_COLUMNS) {
+    drawRailSegment({ x, y: RAIL_ROWS[0] }, { x, y: RAIL_ROWS[1] });
+  }
+
+  for (const y of RAIL_ROWS) {
+    for (const x of RAIL_COLUMNS) {
+      context.beginPath();
+      context.arc(x, y, 11, 0, Math.PI * 2);
+      context.fillStyle = "#49331f";
+      context.fill();
+      context.strokeStyle = "#e2c487";
+      context.lineWidth = 2;
+      context.stroke();
+    }
+  }
+
+  drawRailNode(elapsed * 64, "#ffd982", 9);
+  drawRailNode(RAIL_LOOP_LENGTH / 2 - elapsed * 51, "#f7e6c0", 7);
 }
 
 function drawWorkshop(elapsed) {
@@ -224,6 +343,8 @@ function drawWorkshop(elapsed) {
     context.stroke();
   }
 
+  drawRailNetwork(elapsed);
+
   for (const y of [475, 395, 315, 235]) {
     drawWoodBeam(352, y, 928, y, 17);
     for (let x = 390; x < 920; x += 92) {
@@ -288,7 +409,7 @@ function drawTitle(elapsed) {
   drawText("FLORENCE  ·  1480", 100, 99, 14, "#e7c58b", 700);
   drawText("The Cupola", 100, 132, 44, "#fff1d6", 700);
   drawText("Workshop", 100, 177, 44, "#fff1d6", 700);
-  drawText("Raise a Renaissance dome, stone by stone.", 100, 237, 16, "#d9c8ad");
+  drawText("Brass rails guide bright nodes across the workshop.", 100, 237, 16, "#d9c8ad");
   context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
   drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
   context.globalAlpha = 1;
@@ -297,7 +418,7 @@ function drawTitle(elapsed) {
 function drawPlaying(elapsed) {
   drawPanel(32, 28, 405, 56, "#d6b179");
   drawText("THE CUPOLA WORKSHOP", 52, 42, 17, "#fff1d6", 700);
-  drawText("FLORENCE  ·  1480", 52, 64, 10, "#e7c58b", 700);
+  drawText("CONNECTED RAILS  ·  2 MOVING NODES", 52, 64, 10, "#e7c58b", 700);
   drawPanel(1060, 28, 188, 56, "#d6b179");
   drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 49, 14, "#fff1d6", 700);
   drawPanel(515, 650, 250, 38, "#d6b179");
