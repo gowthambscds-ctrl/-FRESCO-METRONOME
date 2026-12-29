@@ -26,7 +26,9 @@ aligns both nodes in one column. The scaffold glides toward their average
 column; completing the lesson and synchronizing the arch plays a chime and
 completes the level. Level 2, "Nave Scaffolds," adds a third rail row, a second
 moving platform, and a transfer bridge that joins the platforms as the nodes
-align. Node movement and invalid moves also have sound effects.
+align. Its metronome quickens from Level 1's 120 BPM to 132 BPM, with the beat
+indicator and rhythm timing adjusted to match. Node movement and invalid moves
+also have sound effects.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread

@@ -13,11 +13,13 @@ const MAX_UPDATES_PER_FRAME = 8;
 const LEVELS = {
   1: {
     name: "Apprentice's Arch",
-    rows: [565, 625]
+    rows: [565, 625],
+    tempoBpm: 120
   },
   2: {
     name: "Nave Scaffolds",
-    rows: [520, 575, 630]
+    rows: [520, 575, 630],
+    tempoBpm: 132
   }
 };
 const RAIL_COLUMNS = [420, 640, 860];
@@ -27,8 +29,6 @@ const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
 const PLASTER_SPREAD_TARGET = 26;
 const PLASTER_SMOOTH_RATIO = 0.75;
-const METRONOME_INTERVAL = 0.5;
-const RHYTHM_WINDOW = 0.11;
 const railNodes = [
   {
     id: "gold",
@@ -81,6 +81,14 @@ let audioUnavailableLogged = false;
 let interactionMessage = "Gold + selected";
 let interactionColor = "#f3cf83";
 let guidedHint = "Pick up the trowel to spread wet plaster.";
+
+function getMetronomeInterval() {
+  return 60 / LEVELS[currentLevel].tempoBpm;
+}
+
+function getRhythmWindow() {
+  return getMetronomeInterval() * 0.22;
+}
 
 function initializeAudio() {
   if (!audioContext) {
@@ -996,13 +1004,21 @@ function drawPlaying(elapsed) {
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
   drawPanel(465, 28, 430, 72, "#d6b179");
-  drawText(currentLevel === 1 ? "APPRENTICE'S GUIDE" : "NAVE GUIDE", 485, 38, 9, "#e7c58b", 700);
+  drawText(
+    `${currentLevel === 1 ? "APPRENTICE'S GUIDE" : "NAVE GUIDE"} · ${LEVELS[currentLevel].tempoBpm} BPM`,
+    485,
+    38,
+    9,
+    "#e7c58b",
+    700
+  );
   drawText(guidedHint, 485, 59, 11, "#fff1d6", 700);
+  const beatInterval = getMetronomeInterval();
   const beatDistance = Math.min(
     metronomeAccumulator,
-    METRONOME_INTERVAL - metronomeAccumulator
+    beatInterval - metronomeAccumulator
   );
-  const beatPulse = Math.max(0, 1 - beatDistance / (RHYTHM_WINDOW * 1.8));
+  const beatPulse = Math.max(0, 1 - beatDistance / (getRhythmWindow() * 1.8));
   context.beginPath();
   context.arc(869, 67, 6 + beatPulse * 3, 0, Math.PI * 2);
   context.fillStyle = `rgba(255, 219, 143, ${0.35 + beatPulse * 0.65})`;
@@ -1046,8 +1062,9 @@ const states = {
       playTime += deltaTime;
       updateScaffoldPlatform(deltaTime);
       metronomeAccumulator += deltaTime;
-      while (metronomeAccumulator >= 0.5) {
-        metronomeAccumulator -= 0.5;
+      const beatInterval = getMetronomeInterval();
+      while (metronomeAccumulator >= beatInterval) {
+        metronomeAccumulator -= beatInterval;
         playMetronomeTick();
       }
       // Add gameplay updates here. Call gameEngine.victory() or gameEngine.failure()
@@ -1156,7 +1173,7 @@ function startGame(level = currentLevel) {
   document.title = `Fresco Metronome — Level ${currentLevel}: ${LEVELS[currentLevel].name}`;
   canvas.setAttribute(
     "aria-label",
-    `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Align opposite-charge nodes to connect the scaffold platforms.`
+    `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Align opposite-charge nodes to connect the scaffold platforms.`
   );
   initializeAudio();
   playTime = 0;
@@ -1170,7 +1187,7 @@ function startGame(level = currentLevel) {
   platformSynchronized = false;
   synchronizationTimer = 0;
   synchronizationChimePlayed = false;
-  metronomeAccumulator = METRONOME_INTERVAL / 2;
+  metronomeAccumulator = getMetronomeInterval() / 2;
   metronomeBeat = 0;
   plasterToolEnabled = false;
   plasterPhase = "spread";
@@ -1182,8 +1199,12 @@ function startGame(level = currentLevel) {
   guidedHint =
     currentLevel === 1
       ? "Press P, then drag over the arch to spread plaster."
-      : "Use the third rail to align both platforms.";
-  setInteractionMessage("Gold + selected");
+      : `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`;
+  setInteractionMessage(
+    currentLevel === 1
+      ? "Gold + selected"
+      : `Tempo changed: ${LEVELS[currentLevel].tempoBpm} BPM`
+  );
   transitionTo("playing");
 }
 
@@ -1219,12 +1240,13 @@ function refreshGuidedHint() {
 
 function recordNodeMovement(node) {
   playNodeSlide();
+  const beatInterval = getMetronomeInterval();
   const distanceToBeat = Math.min(
     metronomeAccumulator,
-    METRONOME_INTERVAL - metronomeAccumulator
+    beatInterval - metronomeAccumulator
   );
 
-  if (distanceToBeat <= RHYTHM_WINDOW) {
+  if (distanceToBeat <= getRhythmWindow()) {
     rhythmLessonComplete = true;
     guidedHint = plasterLessonComplete
       ? "Good rhythm! Align both charges in one column."
