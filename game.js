@@ -38,6 +38,13 @@ const LEVELS = {
       gold: { column: 2, row: 1 },
       blue: { column: 0, row: 1 }
     }
+  },
+  4: {
+    name: "Shifting Cadence",
+    rows: [520, 575, 630],
+    tempoBpm: 132,
+    tempoPattern: [132, 150, 120],
+    beatsPerTempo: 8
   }
 };
 const RAIL_COLUMNS = [420, 640, 860];
@@ -93,6 +100,7 @@ let synchronizationTimer = 0;
 let synchronizationChimePlayed = false;
 let metronomeAccumulator = 0;
 let metronomeBeat = 0;
+let cadenceStagesHit = new Set();
 let lastSlideSoundTime = -Infinity;
 let audioContext = null;
 let audioUnavailableLogged = false;
@@ -100,8 +108,23 @@ let interactionMessage = "Gold + selected";
 let interactionColor = "#f3cf83";
 let guidedHint = "Pick up the trowel to spread wet plaster.";
 
+function currentCadenceStage() {
+  return Math.floor(metronomeBeat / LEVELS[4].beatsPerTempo) %
+    LEVELS[4].tempoPattern.length;
+}
+
+function getCurrentTempoBpm() {
+  return currentLevel === 4
+    ? LEVELS[4].tempoPattern[currentCadenceStage()]
+    : LEVELS[currentLevel].tempoBpm;
+}
+
+function getCadenceBeatsRemaining() {
+  return LEVELS[4].beatsPerTempo - (metronomeBeat % LEVELS[4].beatsPerTempo);
+}
+
 function getMetronomeInterval() {
-  return 60 / LEVELS[currentLevel].tempoBpm;
+  return 60 / getCurrentTempoBpm();
 }
 
 function getRhythmWindow() {
@@ -116,6 +139,17 @@ function railLanes() {
   return currentLevel === 3
     ? [LEVELS[3].laneColumns.gold, LEVELS[3].laneColumns.blue]
     : [RAIL_COLUMNS];
+}
+
+function updateCanvasAccessibilityLabel() {
+  const base = `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${getCurrentTempoBpm()} beats per minute.`;
+  const instructions =
+    currentLevel === 3
+      ? "Avoid moving carts and guide each charge along its separate lane to its marked target platform."
+      : currentLevel === 4
+        ? `Target BPM shifts every ${LEVELS[4].beatsPerTempo} beats through ${LEVELS[4].tempoPattern.join(", ")}. Match one movement in each cadence and align both platforms.`
+        : "Align opposite-charge nodes to connect the scaffold platforms.";
+  canvas.setAttribute("aria-label", `${base} ${instructions}`);
 }
 
 function laneHazardColumn(nodeId) {
@@ -244,9 +278,35 @@ function playTone(frequency, duration, type, volume, delay = 0, endFrequency = f
 }
 
 function playMetronomeTick() {
+  const previousTempoBpm = getCurrentTempoBpm();
   const accented = metronomeBeat % 4 === 0;
   playTone(accented ? 1480 : 1060, 0.045, "triangle", accented ? 0.035 : 0.022);
   metronomeBeat += 1;
+
+  if (
+    currentLevel === 4 &&
+    metronomeBeat % LEVELS[4].beatsPerTempo === 0
+  ) {
+    const nextTempoBpm = getCurrentTempoBpm();
+    playTone(
+      nextTempoBpm > previousTempoBpm ? 920 : 680,
+      0.08,
+      "sine",
+      0.025
+    );
+    playTone(
+      nextTempoBpm > previousTempoBpm ? 1280 : 980,
+      0.08,
+      "sine",
+      0.02,
+      0.1
+    );
+    updateCanvasAccessibilityLabel();
+    guidedHint = rhythmLessonComplete
+      ? `Cadence changed to ${nextTempoBpm} BPM. Hold the alignment.`
+      : `Tempo ${nextTempoBpm} BPM. Match a move (${cadenceStagesHit.size}/3).`;
+    setInteractionMessage(`Tempo shift: ${nextTempoBpm} BPM`, "#ffe6a4");
+  }
 }
 
 function playNodeSlide() {
@@ -838,7 +898,9 @@ function updateScaffoldPlatform(deltaTime) {
           ? "Perfect! The arch is synchronized."
           : currentLevel === 2
             ? "Bridge connected! Transfer across the nave."
-            : "Both vault platforms are on target.";
+            : currentLevel === 3
+              ? "Both vault platforms are on target."
+              : "All cadence targets matched; the platforms are synchronized.";
       setInteractionMessage(
         `${LEVELS[currentLevel].name} synchronized — chime!`,
         "#ffe6a4"
@@ -1074,7 +1136,7 @@ function drawWorkshop(elapsed) {
   drawWoodBeam(500, 395, 365, 315, 10);
   drawWoodBeam(780, 395, 915, 315, 10);
   drawWoodBeam(915, 465, 780, 395, 10);
-  if (currentLevel === 2) {
+  if (currentLevel === 2 || currentLevel === 4) {
     const upperX = scaffoldPlatformX(platformColumn);
     const lowerX = scaffoldPlatformX(transferPlatformColumn);
     drawTransferBridge(upperX, lowerX);
@@ -1141,7 +1203,8 @@ function drawTitle(elapsed) {
   const titleLines = {
     1: ["The Apprentice's", "Arch"],
     2: ["Nave", "Scaffolds"],
-    3: ["Split-Lane", "Vaults"]
+    3: ["Split-Lane", "Vaults"],
+    4: ["Shifting", "Cadence"]
   }[currentLevel];
   drawText(`LEVEL ${currentLevel}  ·  FLORENCE, 1480`, 100, 99, 14, "#e7c58b", 700);
   drawText(titleLines[0], 100, 132, 38, "#fff1d6", 700);
@@ -1151,7 +1214,9 @@ function drawTitle(elapsed) {
       ? "Smooth plaster, then slide both charges on the beat."
       : currentLevel === 2
         ? "Guide the transfer bridge across three rail levels."
-        : "Dodge moving carts and reach both vault targets.",
+        : currentLevel === 3
+          ? "Dodge moving carts and reach both vault targets."
+          : "Follow the target BPM as it shifts every eight beats.",
     100,
     237,
     15,
@@ -1170,14 +1235,16 @@ function drawPlaying(elapsed) {
     currentLevel === 3 ? splitLaneTargetsReached() : nodesAligned;
   const scaffoldStatus = platformSynchronized
     ? lessonsComplete
-      ? currentLevel === 2
+      ? currentLevel === 2 || currentLevel === 4
         ? "BRIDGE TRANSFER READY"
         : currentLevel === 3
           ? "VAULT TARGETS LOCKED"
           : "ARCH SYNCHRONIZED"
       : currentLevel === 3
         ? "TARGETS REACHED · FOLLOW HINTS"
-        : "ARCH ALIGNED · FOLLOW HINTS"
+        : currentLevel === 4
+          ? `CADENCE ${cadenceStagesHit.size}/3 · FOLLOW HINTS`
+          : "ARCH ALIGNED · FOLLOW HINTS"
     : laneTargetsReached
       ? currentLevel === 3
         ? "PLATFORMS MOVING TO TARGETS"
@@ -1185,10 +1252,14 @@ function drawPlaying(elapsed) {
       : !plasterLessonComplete
         ? "SPREAD & SMOOTH PLASTER"
         : !rhythmLessonComplete
-          ? "SLIDE ON THE BEAT"
+          ? currentLevel === 4
+            ? `MATCH CADENCES ${cadenceStagesHit.size}/3`
+            : "SLIDE ON THE BEAT"
           : currentLevel === 3
             ? "ROUTE NODES TO TARGETS"
-            : "ALIGN OPPOSITE CHARGES";
+            : currentLevel === 4
+              ? `MATCH CADENCES ${cadenceStagesHit.size}/3`
+              : "ALIGN OPPOSITE CHARGES";
   const plasterStatus = !plasterToolEnabled
     ? "P TO PICK UP TROWEL"
     : plasterPhase === "spread"
@@ -1202,10 +1273,15 @@ function drawPlaying(elapsed) {
   const guideTitle = {
     1: "APPRENTICE'S GUIDE",
     2: "NAVE GUIDE",
-    3: "SPLIT-LANE GUIDE"
+    3: "SPLIT-LANE GUIDE",
+    4: "SHIFTING CADENCE"
   }[currentLevel];
+  const tempoLabel =
+    currentLevel === 4
+      ? `${getCurrentTempoBpm()} BPM · SHIFT IN ${getCadenceBeatsRemaining()} BEATS`
+      : `${getCurrentTempoBpm()} BPM`;
   drawText(
-    `${guideTitle} · ${LEVELS[currentLevel].tempoBpm} BPM`,
+    `${guideTitle} · ${tempoLabel}`,
     485,
     38,
     9,
@@ -1263,9 +1339,8 @@ const states = {
       updateLaneHazards();
       updateScaffoldPlatform(deltaTime);
       metronomeAccumulator += deltaTime;
-      const beatInterval = getMetronomeInterval();
-      while (metronomeAccumulator >= beatInterval) {
-        metronomeAccumulator -= beatInterval;
+      while (metronomeAccumulator >= getMetronomeInterval()) {
+        metronomeAccumulator -= getMetronomeInterval();
         playMetronomeTick();
       }
       // Add gameplay updates here. Call gameEngine.victory() or gameEngine.failure()
@@ -1306,7 +1381,9 @@ const states = {
             ? "Two scaffold platforms now span the nave."
             : currentLevel === 3
               ? "Both vault-lane platforms reached their targets."
-              : "Opposite charges aligned; the scaffold is in sync.",
+              : currentLevel === 4
+                ? "The scaffold held through every target cadence."
+                : "Opposite charges aligned; the scaffold is in sync.",
         prompt:
           LEVELS[currentLevel + 1]
             ? `ENTER / SPACE · LEVEL ${currentLevel + 1}   ESC · TITLE`
@@ -1372,14 +1449,11 @@ function startGame(level = currentLevel) {
   }
 
   currentLevel = level;
+  metronomeBeat = 0;
+  cadenceStagesHit = new Set();
   RAIL_ROWS = [...LEVELS[currentLevel].rows];
   document.title = `Fresco Metronome — Level ${currentLevel}: ${LEVELS[currentLevel].name}`;
-  canvas.setAttribute(
-    "aria-label",
-    currentLevel === 3
-      ? `Level 3: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Avoid moving carts and guide each charge along its separate lane to its marked target platform.`
-      : `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Align opposite-charge nodes to connect the scaffold platforms.`
-  );
+  updateCanvasAccessibilityLabel();
   initializeAudio();
   playTime = 0;
   railNodes[0].column = 0;
@@ -1393,26 +1467,29 @@ function startGame(level = currentLevel) {
   synchronizationTimer = 0;
   synchronizationChimePlayed = false;
   metronomeAccumulator = getMetronomeInterval() / 2;
-  metronomeBeat = 0;
   plasterToolEnabled = false;
   plasterPhase = "spread";
   plasterStrokes = [];
   wetPlasterCells = new Set();
   smoothedPlasterCells = new Set();
   plasterLessonComplete = currentLevel >= 2;
-  rhythmLessonComplete = currentLevel >= 2;
+  rhythmLessonComplete = currentLevel >= 2 && currentLevel !== 4;
   guidedHint =
     currentLevel === 1
       ? "Press P, then drag over the arch to spread plaster."
       : currentLevel === 2
         ? `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`
-        : "Dodge the carts; guide both charges to their targets.";
+        : currentLevel === 3
+          ? "Dodge the carts; guide both charges to their targets."
+          : "Match a move at each target BPM, then align both platforms.";
   setInteractionMessage(
     currentLevel === 1
       ? "Gold + selected"
       : currentLevel === 2
         ? `Tempo changed: ${LEVELS[currentLevel].tempoBpm} BPM`
-        : "Carts patrol both lanes. Gold + selected"
+        : currentLevel === 3
+          ? "Carts patrol both lanes. Gold + selected"
+          : `Cadence starts at ${getCurrentTempoBpm()} BPM.`
   );
   transitionTo("playing");
 }
@@ -1441,11 +1518,16 @@ function refreshGuidedHint() {
         ? "P + drag: spread wet plaster across the arch."
         : "Make a steady pass over the wet plaster.";
   } else if (!rhythmLessonComplete) {
-    guidedHint = "Listen for the tick, then slide a node on the beat.";
+    guidedHint =
+      currentLevel === 4
+        ? `Match one on-beat move at each tempo (${cadenceStagesHit.size}/3).`
+        : "Listen for the tick, then slide a node on the beat.";
   } else {
     guidedHint =
       currentLevel === 3
-      ? "Avoid the carts; send both charges to their marked targets."
+        ? "Avoid the carts; send both charges to their marked targets."
+        : currentLevel === 4
+          ? "All cadences matched! Align both charges and platforms."
         : "Align Gold + and Blue − in one column.";
   }
 }
@@ -1459,6 +1541,20 @@ function recordNodeMovement(node) {
   );
 
   if (distanceToBeat <= getRhythmWindow()) {
+    if (currentLevel === 4) {
+      cadenceStagesHit.add(currentCadenceStage());
+      rhythmLessonComplete =
+        cadenceStagesHit.size === LEVELS[4].tempoPattern.length;
+      guidedHint = rhythmLessonComplete
+        ? "All cadences matched! Align both charges and platforms."
+        : `On beat at ${getCurrentTempoBpm()} BPM. Cadences matched: ${cadenceStagesHit.size}/3.`;
+      setInteractionMessage(
+        `On beat · ${getCurrentTempoBpm()} BPM · ${cadenceStagesHit.size}/3`,
+        node.glow
+      );
+      return;
+    }
+
     rhythmLessonComplete = true;
     guidedHint = currentLevel === 3
       ? "Good rhythm! Dodge carts on the way to your target."

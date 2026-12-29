@@ -35,6 +35,11 @@ junctions together to complete the vault. Moving carts patrol the center rails;
 a collision returns only the struck charge to its lane start and resets the
 synchronization attempt.
 
+Level 4, "Shifting Cadence," returns to the two-platform bridge and cycles the
+target tempo through 132, 150, and 120 BPM, changing every eight beats. Match
+at least one node move on the beat in each tempo phase before the platforms can
+complete their synchronization.
+
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
 wet plaster. Cover enough sections to begin smoothing; retrace most wet areas
