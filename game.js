@@ -20,6 +20,19 @@ const LEVELS = {
     name: "Nave Scaffolds",
     rows: [520, 575, 630],
     tempoBpm: 132
+  },
+  3: {
+    name: "Split-Lane Vaults",
+    rows: [520, 575, 630],
+    tempoBpm: 132,
+    laneColumns: {
+      gold: [280, 390, 500],
+      blue: [780, 890, 1000]
+    },
+    targets: {
+      gold: { column: 2, row: 1 },
+      blue: { column: 0, row: 1 }
+    }
   }
 };
 const RAIL_COLUMNS = [420, 640, 860];
@@ -88,6 +101,16 @@ function getMetronomeInterval() {
 
 function getRhythmWindow() {
   return getMetronomeInterval() * 0.22;
+}
+
+function railColumnsForNode(nodeId) {
+  return currentLevel === 3 ? LEVELS[3].laneColumns[nodeId] : RAIL_COLUMNS;
+}
+
+function railLanes() {
+  return currentLevel === 3
+    ? [LEVELS[3].laneColumns.gold, LEVELS[3].laneColumns.blue]
+    : [RAIL_COLUMNS];
 }
 
 function initializeAudio() {
@@ -318,7 +341,7 @@ function nodePosition(node) {
     return { x: dragState.x, y: dragState.y };
   }
   return {
-    x: RAIL_COLUMNS[node.column],
+    x: railColumnsForNode(node.id)[node.column],
     y: RAIL_ROWS[node.row]
   };
 }
@@ -405,8 +428,9 @@ function drawMosaicNode(node, elapsed) {
   context.stroke();
 }
 
-function findRailProjection(point) {
+function findRailProjection(point, nodeId) {
   let closest = { distance: Infinity, x: point.x, y: point.y };
+  const columns = railColumnsForNode(nodeId);
 
   function considerSegment(start, end) {
     const dx = end.x - start.x;
@@ -424,14 +448,14 @@ function findRailProjection(point) {
   }
 
   for (const y of RAIL_ROWS) {
-    for (let column = 0; column < RAIL_COLUMNS.length - 1; column += 1) {
+    for (let column = 0; column < columns.length - 1; column += 1) {
       considerSegment(
-        { x: RAIL_COLUMNS[column], y },
-        { x: RAIL_COLUMNS[column + 1], y }
+        { x: columns[column], y },
+        { x: columns[column + 1], y }
       );
     }
   }
-  for (const x of RAIL_COLUMNS) {
+  for (const x of columns) {
     for (let row = 0; row < RAIL_ROWS.length - 1; row += 1) {
       considerSegment({ x, y: RAIL_ROWS[row] }, { x, y: RAIL_ROWS[row + 1] });
     }
@@ -439,11 +463,12 @@ function findRailProjection(point) {
   return closest;
 }
 
-function nearestJunction(point) {
+function nearestJunction(point, nodeId) {
   let closest = null;
+  const columns = railColumnsForNode(nodeId);
   for (let row = 0; row < RAIL_ROWS.length; row += 1) {
-    for (let column = 0; column < RAIL_COLUMNS.length; column += 1) {
-      const junction = { column, row, x: RAIL_COLUMNS[column], y: RAIL_ROWS[row] };
+    for (let column = 0; column < columns.length; column += 1) {
+      const junction = { column, row, x: columns[column], y: RAIL_ROWS[row] };
       const distance = Math.hypot(point.x - junction.x, point.y - junction.y);
       if (!closest || distance < closest.distance) {
         closest = { ...junction, distance };
@@ -451,6 +476,15 @@ function nearestJunction(point) {
     }
   }
   return closest;
+}
+
+function isJunctionOccupied(nodeId, column, row) {
+  if (currentLevel === 3) {
+    return false;
+  }
+  return railNodes.some(
+    (node) => node.id !== nodeId && node.column === column && node.row === row
+  );
 }
 
 function setInteractionMessage(message, color = "#f3cf83") {
@@ -463,11 +497,10 @@ function drawSnapPreview() {
     return;
   }
 
-  const occupied = railNodes.some(
-    (node) =>
-      node.id !== dragState.nodeId &&
-      node.column === dragState.target.column &&
-      node.row === dragState.target.row
+  const occupied = isJunctionOccupied(
+    dragState.nodeId,
+    dragState.target.column,
+    dragState.target.row
   );
   context.beginPath();
   context.arc(dragState.target.x, dragState.target.y, 22, 0, Math.PI * 2);
@@ -485,33 +518,56 @@ function drawRailNodes(elapsed) {
   }
 }
 
+function drawSplitLaneGuide(nodeId, title, color) {
+  const columns = railColumnsForNode(nodeId);
+  const target = LEVELS[3].targets[nodeId];
+  const targetX = columns[target.column];
+  const targetY = RAIL_ROWS[target.row];
+
+  drawText(title, columns[0] - 4, RAIL_ROWS[0] - 31, 11, color, 700);
+  context.beginPath();
+  context.arc(targetX, targetY, 23, 0, Math.PI * 2);
+  context.setLineDash([6, 4]);
+  context.strokeStyle = color;
+  context.lineWidth = 2;
+  context.stroke();
+  context.setLineDash([]);
+  drawText("TARGET", targetX - 24, targetY - 38, 9, color, 700);
+}
+
 function drawRailNetwork(elapsed) {
-  for (const y of RAIL_ROWS) {
-    for (let column = 0; column < RAIL_COLUMNS.length - 1; column += 1) {
-      drawRailSegment(
-        { x: RAIL_COLUMNS[column], y },
-        { x: RAIL_COLUMNS[column + 1], y }
-      );
+  for (const columns of railLanes()) {
+    for (const y of RAIL_ROWS) {
+      for (let column = 0; column < columns.length - 1; column += 1) {
+        drawRailSegment(
+          { x: columns[column], y },
+          { x: columns[column + 1], y }
+        );
+      }
     }
-  }
-  for (const x of RAIL_COLUMNS) {
-    for (let row = 0; row < RAIL_ROWS.length - 1; row += 1) {
-      drawRailSegment({ x, y: RAIL_ROWS[row] }, { x, y: RAIL_ROWS[row + 1] });
+    for (const x of columns) {
+      for (let row = 0; row < RAIL_ROWS.length - 1; row += 1) {
+        drawRailSegment({ x, y: RAIL_ROWS[row] }, { x, y: RAIL_ROWS[row + 1] });
+      }
+    }
+
+    for (const y of RAIL_ROWS) {
+      for (const x of columns) {
+        context.beginPath();
+        context.arc(x, y, 11, 0, Math.PI * 2);
+        context.fillStyle = "#49331f";
+        context.fill();
+        context.strokeStyle = "#e2c487";
+        context.lineWidth = 2;
+        context.stroke();
+      }
     }
   }
 
-  for (const y of RAIL_ROWS) {
-    for (const x of RAIL_COLUMNS) {
-      context.beginPath();
-      context.arc(x, y, 11, 0, Math.PI * 2);
-      context.fillStyle = "#49331f";
-      context.fill();
-      context.strokeStyle = "#e2c487";
-      context.lineWidth = 2;
-      context.stroke();
-    }
+  if (currentLevel === 3) {
+    drawSplitLaneGuide("gold", "LEFT VAULT · GOLD +", "#f3cf83");
+    drawSplitLaneGuide("blue", "RIGHT VAULT · BLUE −", "#91dcff");
   }
-
   drawRailNodes(elapsed);
 }
 
@@ -632,16 +688,24 @@ function drawPlaster() {
   context.restore();
 }
 
+function splitLaneTargetsReached() {
+  return railNodes.every((node) => {
+    const target = LEVELS[3].targets[node.id];
+    return node.column === target.column && node.row === target.row;
+  });
+}
+
 function updateScaffoldPlatform(deltaTime) {
   const goldNode = railNodes.find((node) => node.id === "gold");
   const blueNode = railNodes.find((node) => node.id === "blue");
-  const aligned = goldNode.column === blueNode.column;
+  const targetsReached = currentLevel === 3 && splitLaneTargetsReached();
+  const aligned =
+    currentLevel === 3 ? targetsReached : goldNode.column === blueNode.column;
   const targetColumn =
-    currentLevel === 2
-      ? goldNode.column
-      : (goldNode.column + blueNode.column) / 2;
-  const targetTransferColumn =
-    currentLevel === 2 ? blueNode.column : targetColumn;
+    currentLevel === 1
+      ? (goldNode.column + blueNode.column) / 2
+      : goldNode.column;
+  const targetTransferColumn = currentLevel === 1 ? targetColumn : blueNode.column;
   platformColumn += (targetColumn - platformColumn) * Math.min(1, deltaTime * 4);
   if (Math.abs(targetColumn - platformColumn) < 0.004) {
     platformColumn = targetColumn;
@@ -661,7 +725,12 @@ function updateScaffoldPlatform(deltaTime) {
     setInteractionMessage("Platforms aligned — follow the lesson hints.", "#ffe6a4");
   } else if (!synchronized && platformSynchronized) {
     synchronizationTimer = 0;
-    setInteractionMessage("Transfer bridge disconnected — align the nodes.", "#ffbd9f");
+    setInteractionMessage(
+      currentLevel === 3
+        ? "Vault targets missed — return both nodes to their marks."
+        : "Transfer bridge disconnected — align the nodes.",
+      "#ffbd9f"
+    );
     synchronizationChimePlayed = false;
   }
 
@@ -670,9 +739,11 @@ function updateScaffoldPlatform(deltaTime) {
       playSynchronizationChime();
       synchronizationChimePlayed = true;
       guidedHint =
-        currentLevel === 2
-          ? "Bridge connected! Transfer across the nave."
-          : "Perfect! The arch is synchronized.";
+        currentLevel === 1
+          ? "Perfect! The arch is synchronized."
+          : currentLevel === 2
+            ? "Bridge connected! Transfer across the nave."
+            : "Both vault platforms are on target.";
       setInteractionMessage(
         `${LEVELS[currentLevel].name} synchronized — chime!`,
         "#ffe6a4"
@@ -688,13 +759,15 @@ function updateScaffoldPlatform(deltaTime) {
   platformSynchronized = synchronized;
 }
 
-function scaffoldPlatformX(column = platformColumn) {
-  const boundedColumn = Math.max(0, Math.min(PLATFORM_POSITIONS.length - 1, column));
+function scaffoldPlatformX(column = platformColumn, laneId = "gold") {
+  const positions =
+    currentLevel === 3 ? LEVELS[3].laneColumns[laneId] : PLATFORM_POSITIONS;
+  const boundedColumn = Math.max(0, Math.min(positions.length - 1, column));
   const leftIndex = Math.floor(boundedColumn);
-  const rightIndex = Math.min(leftIndex + 1, PLATFORM_POSITIONS.length - 1);
+  const rightIndex = Math.min(leftIndex + 1, positions.length - 1);
   const progress = boundedColumn - leftIndex;
-  return PLATFORM_POSITIONS[leftIndex] +
-    (PLATFORM_POSITIONS[rightIndex] - PLATFORM_POSITIONS[leftIndex]) * progress;
+  return positions[leftIndex] +
+    (positions[rightIndex] - positions[leftIndex]) * progress;
 }
 
 function drawScaffoldPlatform(
@@ -702,9 +775,10 @@ function drawScaffoldPlatform(
   column = platformColumn,
   y = 376,
   supportY = 403,
-  synchronized = platformSynchronized
+  synchronized = platformSynchronized,
+  laneId = "gold"
 ) {
-  const x = scaffoldPlatformX(column);
+  const x = scaffoldPlatformX(column, laneId);
 
   if (synchronized) {
     const glow = context.createRadialGradient(x, y + 12, 6, x, y + 12, 112);
@@ -911,6 +985,16 @@ function drawWorkshop(elapsed) {
     drawTransferBridge(upperX, lowerX);
     drawScaffoldPlatform(elapsed, platformColumn, 326, 395);
     drawScaffoldPlatform(elapsed, transferPlatformColumn, 407, 475);
+  } else if (currentLevel === 3) {
+    drawScaffoldPlatform(elapsed, platformColumn, 366, 435, platformSynchronized, "gold");
+    drawScaffoldPlatform(
+      elapsed,
+      transferPlatformColumn,
+      366,
+      435,
+      platformSynchronized,
+      "blue"
+    );
   } else {
     drawScaffoldPlatform(elapsed);
   }
@@ -959,14 +1043,20 @@ function drawPanel(x, y, width, height, accent) {
 
 function drawTitle(elapsed) {
   drawPanel(70, 72, 480, 230, "#d6b179");
-  const levelOne = currentLevel === 1;
+  const titleLines = {
+    1: ["The Apprentice's", "Arch"],
+    2: ["Nave", "Scaffolds"],
+    3: ["Split-Lane", "Vaults"]
+  }[currentLevel];
   drawText(`LEVEL ${currentLevel}  ·  FLORENCE, 1480`, 100, 99, 14, "#e7c58b", 700);
-  drawText(levelOne ? "The Apprentice's" : "Nave", 100, 132, 38, "#fff1d6", 700);
-  drawText(levelOne ? "Arch" : "Scaffolds", 100, 174, 44, "#fff1d6", 700);
+  drawText(titleLines[0], 100, 132, 38, "#fff1d6", 700);
+  drawText(titleLines[1], 100, 174, 44, "#fff1d6", 700);
   drawText(
-    levelOne
+    currentLevel === 1
       ? "Smooth plaster, then slide both charges on the beat."
-      : "Guide the transfer bridge across three rail levels.",
+      : currentLevel === 2
+        ? "Guide the transfer bridge across three rail levels."
+        : "Route each charge to its own vault target.",
     100,
     237,
     15,
@@ -981,19 +1071,29 @@ function drawPlaying(elapsed) {
   const selectedNode = railNodes.find((node) => node.id === selectedNodeId);
   const nodesAligned = railNodes[0].column === railNodes[1].column;
   const lessonsComplete = plasterLessonComplete && rhythmLessonComplete;
+  const laneTargetsReached =
+    currentLevel === 3 ? splitLaneTargetsReached() : nodesAligned;
   const scaffoldStatus = platformSynchronized
     ? lessonsComplete
       ? currentLevel === 2
         ? "BRIDGE TRANSFER READY"
-        : "ARCH SYNCHRONIZED"
-      : "ARCH ALIGNED · FOLLOW HINTS"
-    : nodesAligned
-      ? "PLATFORM MOVING"
+        : currentLevel === 3
+          ? "VAULT TARGETS LOCKED"
+          : "ARCH SYNCHRONIZED"
+      : currentLevel === 3
+        ? "TARGETS REACHED · FOLLOW HINTS"
+        : "ARCH ALIGNED · FOLLOW HINTS"
+    : laneTargetsReached
+      ? currentLevel === 3
+        ? "PLATFORMS MOVING TO TARGETS"
+        : "PLATFORM MOVING"
       : !plasterLessonComplete
         ? "SPREAD & SMOOTH PLASTER"
         : !rhythmLessonComplete
           ? "SLIDE ON THE BEAT"
-          : "ALIGN OPPOSITE CHARGES";
+          : currentLevel === 3
+            ? "ROUTE NODES TO TARGETS"
+            : "ALIGN OPPOSITE CHARGES";
   const plasterStatus = !plasterToolEnabled
     ? "P TO PICK UP TROWEL"
     : plasterPhase === "spread"
@@ -1004,8 +1104,13 @@ function drawPlaying(elapsed) {
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
   drawPanel(465, 28, 430, 72, "#d6b179");
+  const guideTitle = {
+    1: "APPRENTICE'S GUIDE",
+    2: "NAVE GUIDE",
+    3: "SPLIT-LANE GUIDE"
+  }[currentLevel];
   drawText(
-    `${currentLevel === 1 ? "APPRENTICE'S GUIDE" : "NAVE GUIDE"} · ${LEVELS[currentLevel].tempoBpm} BPM`,
+    `${guideTitle} · ${LEVELS[currentLevel].tempoBpm} BPM`,
     485,
     38,
     9,
@@ -1103,10 +1208,12 @@ const states = {
         description:
           currentLevel === 2
             ? "Two scaffold platforms now span the nave."
-            : "Opposite charges aligned; the scaffold is in sync.",
+            : currentLevel === 3
+              ? "Both vault-lane platforms reached their targets."
+              : "Opposite charges aligned; the scaffold is in sync.",
         prompt:
-          currentLevel === 1
-            ? "ENTER / SPACE · LEVEL 2   ESC · TITLE"
+          LEVELS[currentLevel + 1]
+            ? `ENTER / SPACE · LEVEL ${currentLevel + 1}   ESC · TITLE`
             : "ENTER / SPACE · REPLAY   ESC · TITLE"
       });
     }
@@ -1173,7 +1280,9 @@ function startGame(level = currentLevel) {
   document.title = `Fresco Metronome — Level ${currentLevel}: ${LEVELS[currentLevel].name}`;
   canvas.setAttribute(
     "aria-label",
-    `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Align opposite-charge nodes to connect the scaffold platforms.`
+    currentLevel === 3
+      ? `Level 3: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Move each charge along its separate lane to its marked target platform.`
+      : `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${LEVELS[currentLevel].tempoBpm} beats per minute. Align opposite-charge nodes to connect the scaffold platforms.`
   );
   initializeAudio();
   playTime = 0;
@@ -1194,16 +1303,20 @@ function startGame(level = currentLevel) {
   plasterStrokes = [];
   wetPlasterCells = new Set();
   smoothedPlasterCells = new Set();
-  plasterLessonComplete = currentLevel === 2;
-  rhythmLessonComplete = currentLevel === 2;
+  plasterLessonComplete = currentLevel >= 2;
+  rhythmLessonComplete = currentLevel >= 2;
   guidedHint =
     currentLevel === 1
       ? "Press P, then drag over the arch to spread plaster."
-      : `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`;
+      : currentLevel === 2
+        ? `Tempo quickens to ${LEVELS[currentLevel].tempoBpm} BPM. Align both platforms.`
+        : "Gold + to the left target; Blue − to the right target.";
   setInteractionMessage(
     currentLevel === 1
       ? "Gold + selected"
-      : `Tempo changed: ${LEVELS[currentLevel].tempoBpm} BPM`
+      : currentLevel === 2
+        ? `Tempo changed: ${LEVELS[currentLevel].tempoBpm} BPM`
+        : "Split lanes active. Gold + selected"
   );
   transitionTo("playing");
 }
@@ -1234,7 +1347,10 @@ function refreshGuidedHint() {
   } else if (!rhythmLessonComplete) {
     guidedHint = "Listen for the tick, then slide a node on the beat.";
   } else {
-    guidedHint = "Align Gold + and Blue − in one column.";
+    guidedHint =
+      currentLevel === 3
+        ? "Send Gold + and Blue − to their marked lane targets."
+        : "Align Gold + and Blue − in one column.";
   }
 }
 
@@ -1248,9 +1364,11 @@ function recordNodeMovement(node) {
 
   if (distanceToBeat <= getRhythmWindow()) {
     rhythmLessonComplete = true;
-    guidedHint = plasterLessonComplete
-      ? "Good rhythm! Align both charges in one column."
-      : "Good rhythm! Next, spread and smooth the plaster.";
+    guidedHint = currentLevel === 3
+      ? "Good rhythm! Continue to the marked lane targets."
+      : plasterLessonComplete
+        ? "Good rhythm! Align both charges in one column."
+        : "Good rhythm! Next, spread and smooth the plaster.";
     setInteractionMessage(`On the beat! ${node.label} moved.`, node.glow);
   } else {
     refreshGuidedHint();
@@ -1274,12 +1392,7 @@ function moveSelectedNode(columnDelta, rowDelta) {
     return;
   }
 
-  const occupied = railNodes.some(
-    (candidate) =>
-      candidate.id !== node.id &&
-      candidate.column === column &&
-      candidate.row === row
-  );
+  const occupied = isJunctionOccupied(node.id, column, row);
   if (occupied) {
     setInteractionMessage("Junction occupied — choose another rail.", "#ff9c87");
     playWarningCrackle();
@@ -1376,7 +1489,8 @@ function finishPlasterStroke() {
 }
 
 function updateDragPosition(event) {
-  const projection = findRailProjection(canvasPoint(event));
+  const node = railNodes.find((candidate) => candidate.id === dragState.nodeId);
+  const projection = findRailProjection(canvasPoint(event), node.id);
   if (projection.distance > 34) {
     dragState.onRail = false;
     setInteractionMessage("Keep the node on a rail to move it.", "#ffbd9f");
@@ -1389,17 +1503,15 @@ function updateDragPosition(event) {
   dragState.onRail = true;
   dragState.x = projection.x;
   dragState.y = projection.y;
-  dragState.target = nearestJunction(projection);
-  const occupied = railNodes.some(
-    (node) =>
-      node.id !== dragState.nodeId &&
-      node.column === dragState.target.column &&
-      node.row === dragState.target.row
+  dragState.target = nearestJunction(projection, node.id);
+  const occupied = isJunctionOccupied(
+    node.id,
+    dragState.target.column,
+    dragState.target.row
   );
   if (occupied) {
     setInteractionMessage("Junction occupied — release elsewhere.", "#ff9c87");
   } else {
-    const node = railNodes.find((candidate) => candidate.id === dragState.nodeId);
     setInteractionMessage(`${node.label} · release to snap.`, node.glow);
   }
 }
@@ -1480,11 +1592,10 @@ function handlePointerUp(event) {
     setInteractionMessage("Move canceled — stay on a rail.", "#ffbd9f");
     playWarningCrackle();
   } else {
-    const occupied = railNodes.some(
-      (candidate) =>
-        candidate.id !== node.id &&
-        candidate.column === drag.target.column &&
-        candidate.row === drag.target.row
+    const occupied = isJunctionOccupied(
+      node.id,
+      drag.target.column,
+      drag.target.row
     );
     if (occupied) {
       setInteractionMessage("Junction occupied — node returned to its rail.", "#ff9c87");

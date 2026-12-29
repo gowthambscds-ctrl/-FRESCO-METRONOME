@@ -28,7 +28,10 @@ completes the level. Level 2, "Nave Scaffolds," adds a third rail row, a second
 moving platform, and a transfer bridge that joins the platforms as the nodes
 align. Its metronome quickens from Level 1's 120 BPM to 132 BPM, with the beat
 indicator and rhythm timing adjusted to match. Node movement and invalid moves
-also have sound effects.
+also have sound effects. Level 3, "Split-Lane Vaults," separates the rails into
+left and right lanes. Each charge can move only on its own lane, and its
+scaffold platform follows it to a marked inner target; reach both target
+junctions to complete the vault.
 
 The metronome ticks during play. Move a node close to a tick for an on-beat hint.
 Press P to pick up the trowel, then drag broad strokes across the dome to spread
@@ -37,7 +40,8 @@ with a steady pass to reset the surface. Use Enter or Space to start, Escape to
 pause/resume, and the prompts on the terminal screens to retry or return to the
 title.
 
-Press Enter or Space on the Level 1 victory screen to continue to Level 2.
+Press Enter or Space on a victory screen to advance; after Level 3, the prompt
+replays the final level.
 
 Add additional game rules to the `playing` state's `update(deltaTime)` function.
 The engine also exposes `gameEngine.victory()` and `gameEngine.failure()` for
