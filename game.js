@@ -12,28 +12,38 @@ const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
 const RAIL_COLUMNS = [285, 440, 640, 840, 995];
 const RAIL_ROWS = [565, 625];
-const RAIL_ROUTE = [
-  { x: 285, y: 565 },
-  { x: 440, y: 565 },
-  { x: 640, y: 565 },
-  { x: 840, y: 565 },
-  { x: 995, y: 565 },
-  { x: 995, y: 625 },
-  { x: 840, y: 625 },
-  { x: 640, y: 625 },
-  { x: 440, y: 625 },
-  { x: 285, y: 625 }
+const railNodes = [
+  {
+    id: "gold",
+    label: "Gold +",
+    charge: "+",
+    column: 0,
+    row: 0,
+    fill: ["#fff0ad", "#d18a22"],
+    glow: "rgba(255, 201, 76, 0.72)",
+    sign: "#fff5d6"
+  },
+  {
+    id: "blue",
+    label: "Blue −",
+    charge: "−",
+    column: 4,
+    row: 1,
+    fill: ["#c5f4ff", "#267bd1"],
+    glow: "rgba(77, 190, 255, 0.78)",
+    sign: "#effcff"
+  }
 ];
-const RAIL_LOOP_LENGTH = RAIL_ROUTE.reduce((length, point, index) => {
-  const next = RAIL_ROUTE[(index + 1) % RAIL_ROUTE.length];
-  return length + Math.hypot(next.x - point.x, next.y - point.y);
-}, 0);
 
 let currentState = "title";
 let accumulator = 0;
 let lastFrameTime = 0;
 let stateElapsed = 0;
 let playTime = 0;
+let selectedNodeId = "gold";
+let dragState = null;
+let interactionMessage = "Gold + selected";
+let interactionColor = "#f3cf83";
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -160,42 +170,174 @@ function drawRailSegment(start, end) {
   }
 }
 
-function getRailPosition(distance) {
-  let remaining = ((distance % RAIL_LOOP_LENGTH) + RAIL_LOOP_LENGTH) % RAIL_LOOP_LENGTH;
-
-  for (let index = 0; index < RAIL_ROUTE.length; index += 1) {
-    const start = RAIL_ROUTE[index];
-    const end = RAIL_ROUTE[(index + 1) % RAIL_ROUTE.length];
-    const segmentLength = Math.hypot(end.x - start.x, end.y - start.y);
-    if (remaining <= segmentLength) {
-      const progress = remaining / segmentLength;
-      return {
-        x: start.x + (end.x - start.x) * progress,
-        y: start.y + (end.y - start.y) * progress
-      };
-    }
-    remaining -= segmentLength;
+function nodePosition(node) {
+  if (dragState && dragState.nodeId === node.id) {
+    return { x: dragState.x, y: dragState.y };
   }
-
-  return RAIL_ROUTE[0];
+  return {
+    x: RAIL_COLUMNS[node.column],
+    y: RAIL_ROWS[node.row]
+  };
 }
 
-function drawRailNode(distance, color, radius) {
-  const { x, y } = getRailPosition(distance);
-  const glow = context.createRadialGradient(x, y, 1, x, y, radius * 3);
-  glow.addColorStop(0, color);
+function drawMosaicNode(node, elapsed) {
+  const { x, y } = nodePosition(node);
+  const radius = node.id === "gold" ? 16 : 15;
+  const glowRadius = radius * (dragState?.nodeId === node.id ? 4 : 3);
+  const glow = context.createRadialGradient(x, y, 1, x, y, glowRadius);
+  glow.addColorStop(0, node.glow);
   glow.addColorStop(1, "rgba(255, 210, 130, 0)");
   context.fillStyle = glow;
-  context.fillRect(x - radius * 3, y - radius * 3, radius * 6, radius * 6);
+  context.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
+
+  if (selectedNodeId === node.id) {
+    context.beginPath();
+    context.arc(x, y, radius + 8 + Math.sin(elapsed * 5) * 1.5, 0, Math.PI * 2);
+    context.strokeStyle = node.glow;
+    context.lineWidth = 2;
+    context.stroke();
+  }
+
+  const face = context.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
+  face.addColorStop(0, node.fill[0]);
+  face.addColorStop(1, node.fill[1]);
+  context.beginPath();
+  if (node.id === "gold") {
+    for (let side = 0; side < 6; side += 1) {
+      const angle = -Math.PI / 2 + (side * Math.PI) / 3;
+      const pointX = x + Math.cos(angle) * radius;
+      const pointY = y + Math.sin(angle) * radius;
+      if (side === 0) {
+        context.moveTo(pointX, pointY);
+      } else {
+        context.lineTo(pointX, pointY);
+      }
+    }
+  } else {
+    context.moveTo(x, y - radius);
+    context.lineTo(x + radius, y);
+    context.lineTo(x, y + radius);
+    context.lineTo(x - radius, y);
+  }
+  context.closePath();
+  context.fillStyle = face;
+  context.fill();
+  context.beginPath();
+  if (node.id === "gold") {
+    for (let side = 0; side < 6; side += 1) {
+      const angle = -Math.PI / 2 + (side * Math.PI) / 3;
+      context.moveTo(x, y);
+      context.lineTo(
+        x + Math.cos(angle) * radius * 0.82,
+        y + Math.sin(angle) * radius * 0.82
+      );
+    }
+  } else {
+    context.moveTo(x, y);
+    context.lineTo(x, y - radius * 0.82);
+    context.moveTo(x, y);
+    context.lineTo(x + radius * 0.82, y);
+    context.moveTo(x, y);
+    context.lineTo(x, y + radius * 0.82);
+    context.moveTo(x, y);
+    context.lineTo(x - radius * 0.82, y);
+  }
+  context.strokeStyle = "rgba(255, 255, 235, 0.38)";
+  context.lineWidth = 1;
+  context.stroke();
+  context.strokeStyle = "#392a20";
+  context.lineWidth = 3;
+  context.stroke();
 
   context.beginPath();
-  context.arc(x, y, radius, 0, Math.PI * 2);
-  context.fillStyle = "#4a3421";
-  context.fill();
+  context.moveTo(x - radius * 0.55, y);
+  context.lineTo(x + radius * 0.55, y);
+  if (node.charge === "+") {
+    context.moveTo(x, y - radius * 0.55);
+    context.lineTo(x, y + radius * 0.55);
+  }
+  context.strokeStyle = node.sign;
+  context.lineWidth = 3.5;
+  context.lineCap = "round";
+  context.stroke();
+}
+
+function findRailProjection(point) {
+  let closest = { distance: Infinity, x: point.x, y: point.y };
+
+  function considerSegment(start, end) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const progress = Math.max(
+      0,
+      Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy))
+    );
+    const x = start.x + dx * progress;
+    const y = start.y + dy * progress;
+    const distance = Math.hypot(point.x - x, point.y - y);
+    if (distance < closest.distance) {
+      closest = { distance, x, y };
+    }
+  }
+
+  for (const y of RAIL_ROWS) {
+    for (let column = 0; column < RAIL_COLUMNS.length - 1; column += 1) {
+      considerSegment(
+        { x: RAIL_COLUMNS[column], y },
+        { x: RAIL_COLUMNS[column + 1], y }
+      );
+    }
+  }
+  for (const x of RAIL_COLUMNS) {
+    considerSegment({ x, y: RAIL_ROWS[0] }, { x, y: RAIL_ROWS[1] });
+  }
+  return closest;
+}
+
+function nearestJunction(point) {
+  let closest = null;
+  for (let row = 0; row < RAIL_ROWS.length; row += 1) {
+    for (let column = 0; column < RAIL_COLUMNS.length; column += 1) {
+      const junction = { column, row, x: RAIL_COLUMNS[column], y: RAIL_ROWS[row] };
+      const distance = Math.hypot(point.x - junction.x, point.y - junction.y);
+      if (!closest || distance < closest.distance) {
+        closest = { ...junction, distance };
+      }
+    }
+  }
+  return closest;
+}
+
+function setInteractionMessage(message, color = "#f3cf83") {
+  interactionMessage = message;
+  interactionColor = color;
+}
+
+function drawSnapPreview() {
+  if (!dragState?.onRail || !dragState.target) {
+    return;
+  }
+
+  const occupied = railNodes.some(
+    (node) =>
+      node.id !== dragState.nodeId &&
+      node.column === dragState.target.column &&
+      node.row === dragState.target.row
+  );
   context.beginPath();
-  context.arc(x, y, radius * 0.58, 0, Math.PI * 2);
-  context.fillStyle = color;
-  context.fill();
+  context.arc(dragState.target.x, dragState.target.y, 22, 0, Math.PI * 2);
+  context.setLineDash([5, 4]);
+  context.strokeStyle = occupied ? "#ff9c87" : "#fff1b5";
+  context.lineWidth = 3;
+  context.stroke();
+  context.setLineDash([]);
+}
+
+function drawRailNodes(elapsed) {
+  drawSnapPreview();
+  for (const node of railNodes) {
+    drawMosaicNode(node, elapsed);
+  }
 }
 
 function drawRailNetwork(elapsed) {
@@ -223,8 +365,7 @@ function drawRailNetwork(elapsed) {
     }
   }
 
-  drawRailNode(elapsed * 64, "#ffd982", 9);
-  drawRailNode(RAIL_LOOP_LENGTH / 2 - elapsed * 51, "#f7e6c0", 7);
+  drawRailNodes(elapsed);
 }
 
 function drawWorkshop(elapsed) {
@@ -416,13 +557,15 @@ function drawTitle(elapsed) {
 }
 
 function drawPlaying(elapsed) {
+  const selectedNode = railNodes.find((node) => node.id === selectedNodeId);
   drawPanel(32, 28, 405, 56, "#d6b179");
   drawText("THE CUPOLA WORKSHOP", 52, 42, 17, "#fff1d6", 700);
-  drawText("CONNECTED RAILS  ·  2 MOVING NODES", 52, 64, 10, "#e7c58b", 700);
+  drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 64, 10, selectedNode.glow, 700);
   drawPanel(1060, 28, 188, 56, "#d6b179");
   drawText(`WORK TIME  ${elapsed.toFixed(1)}s`, 1080, 49, 14, "#fff1d6", 700);
-  drawPanel(515, 650, 250, 38, "#d6b179");
-  drawText("ESC  ·  PAUSE", 586, 660, 13, "#fff1d6", 700);
+  drawPanel(32, 650, 1216, 42, "#d6b179");
+  drawText("TAB / TAP NODE  ·  ARROWS / WASD MOVE  ·  DRAG & RELEASE TO SNAP", 52, 663, 11, "#fff1d6", 700);
+  drawText(interactionMessage, 730, 663, 11, interactionColor, 700);
 }
 
 function drawModal({ elapsed, accent, label, title, description, prompt }) {
@@ -523,6 +666,14 @@ function transitionTo(nextState) {
     throw new Error(`Cannot transition from "${currentState}" to "${nextState}".`);
   }
 
+  if (nextState !== "playing" && dragState) {
+    if (canvas.hasPointerCapture(dragState.pointerId)) {
+      canvas.releasePointerCapture(dragState.pointerId);
+    }
+    dragState = null;
+    canvas.classList.remove("is-dragging");
+  }
+
   currentState = nextState;
   stateElapsed = 0;
   accumulator = 0;
@@ -530,6 +681,12 @@ function transitionTo(nextState) {
 
 function startGame() {
   playTime = 0;
+  railNodes[0].column = 0;
+  railNodes[0].row = 0;
+  railNodes[1].column = RAIL_COLUMNS.length - 1;
+  railNodes[1].row = RAIL_ROWS.length - 1;
+  selectedNodeId = "gold";
+  setInteractionMessage("Gold + selected");
   transitionTo("playing");
 }
 
@@ -545,21 +702,191 @@ function showTitle() {
   transitionTo("title");
 }
 
+function moveSelectedNode(columnDelta, rowDelta) {
+  const node = railNodes.find((candidate) => candidate.id === selectedNodeId);
+  const column = node.column + columnDelta;
+  const row = node.row + rowDelta;
+
+  if (
+    column < 0 ||
+    column >= RAIL_COLUMNS.length ||
+    row < 0 ||
+    row >= RAIL_ROWS.length
+  ) {
+    setInteractionMessage("End of rail — choose another direction.", "#ffd982");
+    return;
+  }
+
+  const occupied = railNodes.some(
+    (candidate) =>
+      candidate.id !== node.id &&
+      candidate.column === column &&
+      candidate.row === row
+  );
+  if (occupied) {
+    setInteractionMessage("Junction occupied — choose another rail.", "#ff9c87");
+    return;
+  }
+
+  node.column = column;
+  node.row = row;
+  setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
+}
+
+function cycleSelectedNode(reverse) {
+  const selectedIndex = railNodes.findIndex((node) => node.id === selectedNodeId);
+  const offset = reverse ? -1 : 1;
+  const nextIndex = (selectedIndex + offset + railNodes.length) % railNodes.length;
+  selectedNodeId = railNodes[nextIndex].id;
+  setInteractionMessage(`${railNodes[nextIndex].label} selected.`, railNodes[nextIndex].glow);
+}
+
+function canvasPoint(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - bounds.left) / bounds.width) * GAME_WIDTH,
+    y: ((event.clientY - bounds.top) / bounds.height) * GAME_HEIGHT
+  };
+}
+
+function updateDragPosition(event) {
+  const projection = findRailProjection(canvasPoint(event));
+  if (projection.distance > 34) {
+    dragState.onRail = false;
+    setInteractionMessage("Keep the node on a rail to move it.", "#ffbd9f");
+    return;
+  }
+
+  dragState.onRail = true;
+  dragState.x = projection.x;
+  dragState.y = projection.y;
+  dragState.target = nearestJunction(projection);
+  const occupied = railNodes.some(
+    (node) =>
+      node.id !== dragState.nodeId &&
+      node.column === dragState.target.column &&
+      node.row === dragState.target.row
+  );
+  if (occupied) {
+    setInteractionMessage("Junction occupied — release elsewhere.", "#ff9c87");
+  } else {
+    const node = railNodes.find((candidate) => candidate.id === dragState.nodeId);
+    setInteractionMessage(`${node.label} · release to snap.`, node.glow);
+  }
+}
+
+function handlePointerDown(event) {
+  if (currentState !== "playing" || event.button !== 0) {
+    return;
+  }
+
+  const point = canvasPoint(event);
+  const hit = railNodes.find((node) => {
+    const position = nodePosition(node);
+    return Math.hypot(point.x - position.x, point.y - position.y) <= 32;
+  });
+  if (!hit) {
+    return;
+  }
+
+  event.preventDefault();
+  selectedNodeId = hit.id;
+  const position = nodePosition(hit);
+  dragState = {
+    nodeId: hit.id,
+    pointerId: event.pointerId,
+    x: position.x,
+    y: position.y,
+    onRail: true,
+    target: { column: hit.column, row: hit.row, ...position }
+  };
+  canvas.classList.add("is-dragging");
+  canvas.focus();
+  canvas.setPointerCapture(event.pointerId);
+  setInteractionMessage(`${hit.label} selected · drag along a rail.`, hit.glow);
+}
+
+function handlePointerMove(event) {
+  if (currentState === "playing" && dragState?.pointerId === event.pointerId) {
+    event.preventDefault();
+    updateDragPosition(event);
+  }
+}
+
+function handlePointerUp(event) {
+  if (!dragState || dragState.pointerId !== event.pointerId) {
+    return;
+  }
+
+  updateDragPosition(event);
+  const drag = dragState;
+  const node = railNodes.find((candidate) => candidate.id === drag.nodeId);
+  if (!drag.onRail) {
+    setInteractionMessage("Move canceled — stay on a rail.", "#ffbd9f");
+  } else {
+    const occupied = railNodes.some(
+      (candidate) =>
+        candidate.id !== node.id &&
+        candidate.column === drag.target.column &&
+        candidate.row === drag.target.row
+    );
+    if (occupied) {
+      setInteractionMessage("Junction occupied — node returned to its rail.", "#ff9c87");
+    } else {
+      node.column = drag.target.column;
+      node.row = drag.target.row;
+      setInteractionMessage(`${node.label} snapped to the junction.`, node.glow);
+    }
+  }
+
+  dragState = null;
+  canvas.classList.remove("is-dragging");
+}
+
+function handlePointerCancel(event) {
+  if (dragState?.pointerId === event.pointerId) {
+    dragState = null;
+    canvas.classList.remove("is-dragging");
+    setInteractionMessage("Move canceled.", "#ffbd9f");
+  }
+}
+
 function handleKeyDown(event) {
   const key = event.key.toLowerCase();
   const activationKey = key === "enter" || key === " ";
+  const movement = {
+    arrowleft: [-1, 0],
+    a: [-1, 0],
+    arrowright: [1, 0],
+    d: [1, 0],
+    arrowup: [0, -1],
+    w: [0, -1],
+    arrowdown: [0, 1],
+    s: [0, 1]
+  }[key];
 
-  if (activationKey || key === "escape" || key === "r") {
+  if (
+    activationKey ||
+    key === "escape" ||
+    key === "r" ||
+    (currentState === "playing" && (movement || key === "tab"))
+  ) {
     event.preventDefault();
   }
-  if (event.repeat) {
+  if (event.repeat && !movement) {
     return;
   }
 
   if (currentState === "title" && activationKey) {
     startGame();
-  } else if (currentState === "playing" && key === "escape") {
-    pauseGame();
+  } else if (currentState === "playing") {
+    if (key === "escape") {
+      pauseGame();
+    } else if (key === "tab") {
+      cycleSelectedNode(event.shiftKey);
+    } else if (movement) {
+      moveSelectedNode(movement[0], movement[1]);
+    }
   } else if (currentState === "paused") {
     if (activationKey || key === "escape") {
       resumeGame();
@@ -622,6 +949,10 @@ window.gameEngine = Object.freeze({
 });
 
 window.addEventListener("keydown", handleKeyDown);
+canvas.addEventListener("pointerdown", handlePointerDown);
+canvas.addEventListener("pointermove", handlePointerMove);
+canvas.addEventListener("pointerup", handlePointerUp);
+canvas.addEventListener("pointercancel", handlePointerCancel);
 const resizeObserver = new ResizeObserver(resizeCanvas);
 resizeObserver.observe(canvas);
 resizeCanvas();

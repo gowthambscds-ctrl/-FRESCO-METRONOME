@@ -18,9 +18,11 @@ to a 16:9 display area. Its backing resolution follows the display pixel ratio
 engine includes title, playing, paused, victory, and failure screens in a
 Renaissance dome workshop scene with stone arches, wooden scaffolds, and warm
 light. Connected horizontal and vertical brass rails form a junction grid across
-the floor, with two animated nodes following a continuous loop. Use Enter or
-Space to start, Escape to pause/resume, and the prompts on the terminal screens
-to retry or return to the title.
+the floor, with distinct glowing gold (+) and blue (−) mosaic nodes. Select a
+node with Tab or click/tap it, move it with the arrow keys or WASD, or drag it
+along a rail and release to snap it to a junction. Nodes cannot occupy the same
+junction. Use Enter or Space to start, Escape to pause/resume, and the prompts
+on the terminal screens to retry or return to the title.
 
 Add game rules to the `playing` state's `update(deltaTime)` function. When those
 rules determine the outcome, call `gameEngine.victory()` or `gameEngine.failure()`.
