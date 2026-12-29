@@ -10,5 +10,15 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 
 The canvas uses a fixed 1280 × 720 game coordinate space and scales responsively
 to a 16:9 display area. Its backing resolution follows the display pixel ratio
-(capped at 2) for crisp rendering on high-density screens. Add game state updates
-to `update()` and drawing code to `render()` in `game.js`.
+(capped at 2) for crisp rendering on high-density screens.
+
+## Game loop and states
+
+`game.js` runs fixed 1/60-second updates and renders every animation frame. The
+engine includes title, playing, paused, victory, and failure screens. Use Enter
+or Space to start, Escape to pause/resume, and the prompts on the terminal screens
+to retry or return to the title.
+
+Add game rules to the `playing` state's `update(deltaTime)` function. When those
+rules determine the outcome, call `gameEngine.victory()` or `gameEngine.failure()`.
+The current state is available as `gameEngine.state`.
