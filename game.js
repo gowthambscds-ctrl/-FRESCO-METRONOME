@@ -10,9 +10,9 @@ const GAME_HEIGHT = 720;
 const FIXED_DELTA = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_UPDATES_PER_FRAME = 8;
-const RAIL_COLUMNS = [285, 440, 640, 840, 995];
+const RAIL_COLUMNS = [420, 640, 860];
 const RAIL_ROWS = [565, 625];
-const PLATFORM_POSITIONS = [370, 500, 640, 780, 910];
+const PLATFORM_POSITIONS = [420, 640, 860];
 const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
 const PLASTER_SPREAD_TARGET = 26;
@@ -53,8 +53,9 @@ let plasterPhase = "spread";
 let plasterStrokes = [];
 let wetPlasterCells = new Set();
 let smoothedPlasterCells = new Set();
-let platformColumn = 2;
+let platformColumn = 1;
 let platformSynchronized = false;
+let synchronizationTimer = 0;
 let metronomeAccumulator = 0;
 let metronomeBeat = 0;
 let lastSlideSoundTime = -Infinity;
@@ -614,9 +615,18 @@ function updateScaffoldPlatform(deltaTime) {
   const synchronized = aligned && platformColumn === targetColumn;
   if (synchronized && !platformSynchronized) {
     playSynchronizationChime();
-    setInteractionMessage("Scaffold synchronized — chime!", "#ffe6a4");
+    synchronizationTimer = 0;
+    setInteractionMessage("Apprentice's Arch synchronized — chime!", "#ffe6a4");
   } else if (!synchronized && platformSynchronized) {
-    setInteractionMessage("Scaffold out of sync — align the node columns.", "#ffbd9f");
+    synchronizationTimer = 0;
+    setInteractionMessage("Arch out of sync — align the node columns.", "#ffbd9f");
+  }
+
+  if (synchronized) {
+    synchronizationTimer += deltaTime;
+    if (synchronizationTimer >= 1.2 && currentState === "playing") {
+      gameEngine.victory();
+    }
   }
   platformSynchronized = synchronized;
 }
@@ -844,10 +854,10 @@ function drawPanel(x, y, width, height, accent) {
 
 function drawTitle(elapsed) {
   drawPanel(70, 72, 480, 230, "#d6b179");
-  drawText("FLORENCE  ·  1480", 100, 99, 14, "#e7c58b", 700);
-  drawText("The Cupola", 100, 132, 44, "#fff1d6", 700);
-  drawText("Workshop", 100, 177, 44, "#fff1d6", 700);
-  drawText("Brass rails guide bright nodes across the workshop.", 100, 237, 16, "#d9c8ad");
+  drawText("LEVEL 1  ·  FLORENCE, 1480", 100, 99, 14, "#e7c58b", 700);
+  drawText("The Apprentice's", 100, 132, 38, "#fff1d6", 700);
+  drawText("Arch", 100, 174, 44, "#fff1d6", 700);
+  drawText("Guide Gold + and Blue − to the same rail column.", 100, 237, 15, "#d9c8ad");
   context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
   drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
   context.globalAlpha = 1;
@@ -857,17 +867,17 @@ function drawPlaying(elapsed) {
   const selectedNode = railNodes.find((node) => node.id === selectedNodeId);
   const nodesAligned = railNodes[0].column === railNodes[1].column;
   const scaffoldStatus = platformSynchronized
-    ? "SCAFFOLD SYNCHRONIZED"
+    ? "ARCH SYNCHRONIZED"
     : nodesAligned
       ? "PLATFORM MOVING"
-      : "ALIGN NODE COLUMNS";
+      : "ALIGN OPPOSITE CHARGES";
   const plasterStatus = !plasterToolEnabled
     ? "P TO PICK UP TROWEL"
     : plasterPhase === "spread"
       ? "TROWEL · SPREAD WET PLASTER"
       : "TROWEL · SMOOTH THE SURFACE";
   drawPanel(32, 28, 405, 72, "#d6b179");
-  drawText("THE CUPOLA WORKSHOP", 52, 37, 17, "#fff1d6", 700);
+  drawText("LEVEL 1  ·  APPRENTICE'S ARCH", 52, 37, 16, "#fff1d6", 700);
   drawText(`${selectedNode.label.toUpperCase()} NODE SELECTED`, 52, 59, 10, selectedNode.glow, 700);
   drawText(plasterStatus, 52, 77, 10, plasterToolEnabled ? "#fff1d6" : "#c9b99f", 700);
   drawPanel(1060, 28, 188, 72, "#d6b179");
@@ -942,9 +952,9 @@ const states = {
         elapsed,
         accent: "#86efac",
         label: "Level complete",
-        title: "A dome made whole",
-        description: "Your work will stand for generations.",
-        prompt: "ENTER OR SPACE TO PLAY AGAIN  ·  ESC FOR TITLE"
+        title: "Apprentice's Arch",
+        description: "Opposite charges aligned; the scaffold is in sync.",
+        prompt: "ENTER OR SPACE TO REBUILD  ·  ESC FOR TITLE"
       });
     }
   },
@@ -1005,8 +1015,9 @@ function startGame() {
   railNodes[1].column = RAIL_COLUMNS.length - 1;
   railNodes[1].row = RAIL_ROWS.length - 1;
   selectedNodeId = "gold";
-  platformColumn = 2;
+  platformColumn = 1;
   platformSynchronized = false;
+  synchronizationTimer = 0;
   metronomeAccumulator = 0;
   metronomeBeat = 0;
   plasterToolEnabled = false;
