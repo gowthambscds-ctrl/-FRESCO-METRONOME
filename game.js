@@ -54,6 +54,47 @@ const PLASTER_GRID_COLUMNS = 10;
 const PLASTER_GRID_ROWS = 6;
 const PLASTER_SPREAD_TARGET = 26;
 const PLASTER_SMOOTH_RATIO = 0.75;
+const PROGRESS_STORAGE_KEY = "fresco-metronome-unlocked-level";
+const LEVEL_COUNT = Object.keys(LEVELS).length;
+const MAIN_MENU_BUTTONS = {
+  continue: { x: 100, y: 310, width: 350, height: 60 },
+  map: { x: 100, y: 386, width: 350, height: 56 }
+};
+const LEVEL_MAP_BUTTONS = {
+  back: { x: 82, y: 600, width: 250, height: 52 },
+  start: { x: 948, y: 600, width: 250, height: 52 }
+};
+const LEVEL_MAP_POINTS = [
+  { x: 180, y: 325 },
+  { x: 480, y: 430 },
+  { x: 800, y: 325 },
+  { x: 1100, y: 430 }
+];
+
+function loadUnlockedLevel() {
+  let storedLevel;
+  try {
+    storedLevel = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+  } catch (error) {
+    console.error("Unable to load saved level progress.", error);
+    return 1;
+  }
+
+  if (storedLevel === null) {
+    return 1;
+  }
+  const level = Number(storedLevel);
+  if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) {
+    console.error("Saved level progress is invalid; starting from Level 1.");
+    return 1;
+  }
+  return level;
+}
+
+let unlockedLevel = loadUnlockedLevel();
+let selectedMapLevel = unlockedLevel;
+let menuFocusIndex = 0;
+let menuMessage = "";
 const railNodes = [
   {
     id: "gold",
@@ -147,6 +188,22 @@ function railLanes() {
 }
 
 function updateCanvasAccessibilityLabel() {
+  if (currentState === "title") {
+    canvas.setAttribute(
+      "aria-label",
+      `Fresco Metronome main menu. ${menuFocusIndex === 0 ? `Continue at unlocked Level ${unlockedLevel}` : "Open the journey map"} selected. Use Tab or arrow keys and Enter to choose.`
+    );
+    return;
+  }
+  if (currentState === "level-select") {
+    const status = menuMessage ? `${menuMessage} ` : "";
+    canvas.setAttribute(
+      "aria-label",
+      `Journey map. ${unlockedLevel} of ${LEVEL_COUNT} levels unlocked. Selected Level ${selectedMapLevel}: ${LEVELS[selectedMapLevel].name}. ${status}Use arrow keys to select an unlocked level, Enter to start, or Escape to return to the main menu.`
+    );
+    return;
+  }
+
   const base = `Level ${currentLevel}: ${LEVELS[currentLevel].name}. Metronome at ${getCurrentTempoBpm()} beats per minute.`;
   const instructions =
     currentLevel === 3
@@ -1206,33 +1263,199 @@ function drawPanel(x, y, width, height, accent) {
   context.strokeRect(x, y, width, height);
 }
 
+function drawMenuButton(button, label, selected, accent = "#d6b179") {
+  context.fillStyle = selected
+    ? "rgba(131, 91, 43, 0.94)"
+    : "rgba(27, 21, 18, 0.9)";
+  context.fillRect(button.x, button.y, button.width, button.height);
+  context.strokeStyle = selected ? "#ffe3a6" : accent;
+  context.lineWidth = selected ? 3 : 1.5;
+  context.strokeRect(button.x, button.y, button.width, button.height);
+  context.fillStyle = selected ? "#fff1d6" : "#ddc8a4";
+  context.font = "700 15px Georgia, serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(
+    label,
+    button.x + button.width / 2,
+    button.y + button.height / 2
+  );
+  context.textAlign = "left";
+  context.textBaseline = "top";
+}
+
+function drawTitleEmblem(x, y, elapsed) {
+  const glow = context.createRadialGradient(x, y, 4, x, y, 64);
+  glow.addColorStop(0, "rgba(255, 219, 143, 0.4)");
+  glow.addColorStop(1, "rgba(255, 219, 143, 0)");
+  context.fillStyle = glow;
+  context.fillRect(x - 64, y - 64, 128, 128);
+
+  context.beginPath();
+  context.arc(x, y, 43, 0, Math.PI * 2);
+  context.fillStyle = "rgba(47, 37, 30, 0.96)";
+  context.fill();
+  context.strokeStyle = "#e5c587";
+  context.lineWidth = 3;
+  context.stroke();
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index * Math.PI) / 4 + elapsed * 0.08;
+    context.beginPath();
+    context.moveTo(x + Math.cos(angle) * 12, y + Math.sin(angle) * 12);
+    context.lineTo(x + Math.cos(angle) * 35, y + Math.sin(angle) * 35);
+    context.strokeStyle = index % 2 === 0 ? "#d9a856" : "#68c5d8";
+    context.lineWidth = 3;
+    context.stroke();
+  }
+  context.beginPath();
+  context.arc(x, y, 11 + Math.sin(elapsed * 2) * 1.5, 0, Math.PI * 2);
+  context.fillStyle = "#fff0c4";
+  context.fill();
+}
+
 function drawTitle(elapsed) {
-  drawPanel(70, 72, 480, 230, "#d6b179");
-  const titleLines = {
-    1: ["The Apprentice's", "Arch"],
-    2: ["Nave", "Scaffolds"],
-    3: ["Split-Lane", "Vaults"],
-    4: ["Shifting", "Cadence"]
-  }[currentLevel];
-  drawText(`LEVEL ${currentLevel}  ·  FLORENCE, 1480`, 100, 99, 14, "#e7c58b", 700);
-  drawText(titleLines[0], 100, 132, 38, "#fff1d6", 700);
-  drawText(titleLines[1], 100, 174, 44, "#fff1d6", 700);
+  drawPanel(64, 58, 510, 460, "#d6b179");
+  drawText("FLORENCE · 1480", 100, 83, 13, "#e7c58b", 700);
+  drawText("FRESCO", 100, 112, 42, "#fff1d6", 700);
+  drawText("METRONOME", 100, 158, 31, "#f3c97f", 700);
+  drawTitleEmblem(493, 151, elapsed);
+  drawText("Restore the cupola through craft, rhythm,", 100, 213, 15, "#d9c8ad");
+  drawText("and charged mosaic.", 100, 235, 15, "#d9c8ad");
+
+  drawMenuButton(
+    MAIN_MENU_BUTTONS.continue,
+    `CONTINUE · LEVEL ${unlockedLevel}`,
+    menuFocusIndex === 0
+  );
+  drawMenuButton(
+    MAIN_MENU_BUTTONS.map,
+    "EXPLORE THE LEVEL MAP",
+    menuFocusIndex === 1
+  );
   drawText(
-    currentLevel === 1
-      ? "Smooth plaster, then slide both charges on the beat."
-      : currentLevel === 2
-        ? "Guide the transfer bridge across three rail levels."
-        : currentLevel === 3
-          ? "Dodge moving carts and reach both vault targets."
-          : "Follow the target BPM as it shifts every eight beats.",
+    `${unlockedLevel} OF ${LEVEL_COUNT} WORKSHOPS UNLOCKED`,
     100,
-    237,
-    15,
+    462,
+    11,
+    "#e7c58b",
+    700
+  );
+  drawText("TAB / ARROWS SELECT  ·  ENTER CONFIRM", 100, 485, 10, "#b9a98f");
+}
+
+function drawLevelMap(elapsed) {
+  context.fillStyle = "rgba(12, 10, 9, 0.72)";
+  context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  drawPanel(48, 36, 1184, 648, "#d6b179");
+  drawText("THE JOURNEY MAP", 84, 65, 25, "#fff1d6", 700);
+  drawText(
+    "Choose an unlocked workshop · cleared levels stay open",
+    86,
+    106,
+    13,
     "#d9c8ad"
   );
-  context.globalAlpha = 0.76 + (Math.sin(elapsed * 3) + 1) * 0.12;
-  drawText("PRESS ENTER OR SPACE TO BEGIN", 100, 270, 13, "#f3c97f", 700);
-  context.globalAlpha = 1;
+  drawText(
+    `${unlockedLevel}/${LEVEL_COUNT} WORKSHOPS OPEN`,
+    1000,
+    75,
+    11,
+    "#e7c58b",
+    700
+  );
+
+  context.beginPath();
+  context.moveTo(LEVEL_MAP_POINTS[0].x, LEVEL_MAP_POINTS[0].y);
+  for (let index = 1; index < LEVEL_MAP_POINTS.length; index += 1) {
+    const previous = LEVEL_MAP_POINTS[index - 1];
+    const point = LEVEL_MAP_POINTS[index];
+    const midpointX = (previous.x + point.x) / 2;
+    const midpointY = (previous.y + point.y) / 2 + (index % 2 === 1 ? -28 : 28);
+    context.quadraticCurveTo(midpointX, midpointY, point.x, point.y);
+  }
+  context.strokeStyle = "rgba(37, 27, 20, 0.9)";
+  context.lineWidth = 18;
+  context.lineCap = "round";
+  context.stroke();
+  context.strokeStyle = "#c09a5c";
+  context.lineWidth = 5;
+  context.setLineDash([10, 9]);
+  context.stroke();
+  context.setLineDash([]);
+
+  const accents = ["#f3cf83", "#91dcff", "#f0a86e", "#c5a9ff"];
+  for (let level = 1; level <= LEVEL_COUNT; level += 1) {
+    const point = LEVEL_MAP_POINTS[level - 1];
+    const unlocked = level <= unlockedLevel;
+    const selected = level === selectedMapLevel;
+    const accent = unlocked ? accents[level - 1] : "#756a5c";
+    const radius = selected ? 39 + Math.sin(elapsed * 4) * 2 : 36;
+    const nodeGlow = context.createRadialGradient(point.x, point.y, 4, point.x, point.y, 62);
+    nodeGlow.addColorStop(0, unlocked ? `${accent}66` : "rgba(92, 82, 70, 0.18)");
+    nodeGlow.addColorStop(1, "rgba(20, 16, 13, 0)");
+    context.fillStyle = nodeGlow;
+    context.fillRect(point.x - 62, point.y - 62, 124, 124);
+
+    context.beginPath();
+    context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    context.fillStyle = selected ? "rgba(97, 71, 42, 0.98)" : "rgba(43, 35, 29, 0.98)";
+    context.fill();
+    context.strokeStyle = selected ? "#fff1c8" : accent;
+    context.lineWidth = selected ? 4 : 2.5;
+    context.stroke();
+    drawText(
+      unlocked ? String(level) : "×",
+      point.x - (unlocked ? 7 : 6),
+      point.y - 16,
+      25,
+      unlocked ? accent : "#8d8274",
+      700
+    );
+
+    const label = LEVELS[level].name.toUpperCase();
+    context.font = "700 11px Georgia, serif";
+    context.textAlign = "center";
+    context.fillStyle = unlocked ? "#fff1d6" : "#82796e";
+    context.textBaseline = "top";
+    context.fillText(label, point.x, point.y + 51, 190);
+    context.font = "700 9px Georgia, serif";
+    context.fillStyle = unlocked
+      ? level < unlockedLevel
+        ? "#a8dfa8"
+        : accent
+      : "#a39789";
+    context.fillText(
+      unlocked ? (level < unlockedLevel ? "CLEARED" : "UNLOCKED") : "LOCKED",
+      point.x,
+      point.y + 68,
+      190
+    );
+    context.textAlign = "left";
+    context.textBaseline = "top";
+  }
+
+  drawMenuButton(LEVEL_MAP_BUTTONS.back, "BACK TO MENU", false, "#b9a98f");
+  drawMenuButton(
+    LEVEL_MAP_BUTTONS.start,
+    `START LEVEL ${selectedMapLevel}`,
+    true,
+    accents[selectedMapLevel - 1]
+  );
+  context.font = "700 11px Georgia, serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = "#e7c58b";
+  context.fillText(
+    `LEVEL ${selectedMapLevel} · ${LEVELS[selectedMapLevel].name.toUpperCase()}`,
+    640,
+    626,
+    560
+  );
+  context.textAlign = "left";
+  context.textBaseline = "top";
+  if (menuMessage) {
+    drawText(menuMessage, 410, 654, 10, "#ffe6a4", 700);
+  }
 }
 
 function drawPlaying(elapsed) {
@@ -1340,6 +1563,15 @@ const states = {
       drawTitle(elapsed);
     }
   },
+  "level-select": {
+    update(deltaTime) {
+      stateElapsed += deltaTime;
+    },
+    render(elapsed) {
+      drawWorkshop(elapsed);
+      drawLevelMap(elapsed);
+    }
+  },
   playing: {
     update(deltaTime) {
       stateElapsed += deltaTime;
@@ -1421,7 +1653,8 @@ const states = {
 };
 
 const allowedTransitions = {
-  title: ["playing"],
+  title: ["playing", "level-select"],
+  "level-select": ["playing", "title"],
   playing: ["paused", "victory", "failure", "title"],
   paused: ["playing", "title"],
   victory: ["playing", "title"],
@@ -1446,9 +1679,15 @@ function transitionTo(nextState) {
     canvas.classList.remove("is-dragging");
   }
 
+  if (nextState === "title") {
+    document.title = "Fresco Metronome — Main Menu";
+  } else if (nextState === "level-select") {
+    document.title = "Fresco Metronome — Journey Map";
+  }
   currentState = nextState;
   stateElapsed = 0;
   accumulator = 0;
+  updateCanvasAccessibilityLabel();
 }
 
 function startGame(level = currentLevel) {
@@ -1504,7 +1743,22 @@ function startGame(level = currentLevel) {
 
 function advanceAfterVictory() {
   const nextLevel = currentLevel + 1;
-  startGame(LEVELS[nextLevel] ? nextLevel : currentLevel);
+  startGame(LEVELS[nextLevel] && nextLevel <= unlockedLevel ? nextLevel : currentLevel);
+}
+
+function unlockNextLevel() {
+  const nextLevel = currentLevel + 1;
+  if (!LEVELS[nextLevel] || nextLevel <= unlockedLevel) {
+    return;
+  }
+
+  unlockedLevel = nextLevel;
+  selectedMapLevel = unlockedLevel;
+  try {
+    window.localStorage.setItem(PROGRESS_STORAGE_KEY, String(unlockedLevel));
+  } catch (error) {
+    console.error("Unable to save level progress; it will last only this session.", error);
+  }
 }
 
 function pauseGame() {
@@ -1516,7 +1770,25 @@ function resumeGame() {
 }
 
 function showTitle() {
+  menuFocusIndex = 0;
+  selectedMapLevel = unlockedLevel;
+  menuMessage = "";
   transitionTo("title");
+}
+
+function openLevelMap() {
+  selectedMapLevel = Math.min(unlockedLevel, Math.max(1, selectedMapLevel));
+  menuMessage = "";
+  transitionTo("level-select");
+}
+
+function startSelectedLevel() {
+  if (selectedMapLevel > unlockedLevel) {
+    menuMessage = `Complete Level ${selectedMapLevel - 1} to unlock this workshop.`;
+    return;
+  }
+  menuMessage = "";
+  startGame(selectedMapLevel);
 }
 
 function refreshGuidedHint() {
@@ -1620,6 +1892,15 @@ function canvasPoint(event) {
   };
 }
 
+function pointInsideButton(point, button) {
+  return (
+    point.x >= button.x &&
+    point.x <= button.x + button.width &&
+    point.y >= button.y &&
+    point.y <= button.y + button.height
+  );
+}
+
 function togglePlasterTool() {
   plasterToolEnabled = !plasterToolEnabled;
   if (plasterToolEnabled) {
@@ -1717,11 +1998,56 @@ function updateDragPosition(event) {
 }
 
 function handlePointerDown(event) {
-  if (currentState !== "playing" || event.button !== 0) {
+  if (event.button !== 0) {
     return;
   }
 
   const point = canvasPoint(event);
+  if (currentState === "title") {
+    event.preventDefault();
+    canvas.focus();
+    if (pointInsideButton(point, MAIN_MENU_BUTTONS.continue)) {
+      menuFocusIndex = 0;
+      startGame(unlockedLevel);
+    } else if (pointInsideButton(point, MAIN_MENU_BUTTONS.map)) {
+      menuFocusIndex = 1;
+      openLevelMap();
+    }
+    return;
+  }
+  if (currentState === "level-select") {
+    event.preventDefault();
+    canvas.focus();
+    if (pointInsideButton(point, LEVEL_MAP_BUTTONS.back)) {
+      showTitle();
+      return;
+    }
+    if (pointInsideButton(point, LEVEL_MAP_BUTTONS.start)) {
+      startSelectedLevel();
+      return;
+    }
+    for (let index = 0; index < LEVEL_MAP_POINTS.length; index += 1) {
+      const level = index + 1;
+      const mapPoint = LEVEL_MAP_POINTS[index];
+      if (Math.hypot(point.x - mapPoint.x, point.y - mapPoint.y) > 82) {
+        continue;
+      }
+      if (level <= unlockedLevel) {
+        selectedMapLevel = level;
+        menuMessage = `Selected Level ${level}: ${LEVELS[level].name}.`;
+        updateCanvasAccessibilityLabel();
+      } else {
+        menuMessage = `Complete Level ${level - 1} to unlock this workshop.`;
+        updateCanvasAccessibilityLabel();
+      }
+      return;
+    }
+    return;
+  }
+  if (currentState !== "playing") {
+    return;
+  }
+
   if (plasterToolEnabled && isInsideDome(point)) {
     event.preventDefault();
     initializeAudio();
@@ -1846,6 +2172,8 @@ function handleKeyDown(event) {
     activationKey ||
     key === "escape" ||
     key === "r" ||
+    (currentState === "title" && (movement || key === "tab" || key === "m")) ||
+    (currentState === "level-select" && (movement || key === "tab")) ||
     (currentState === "playing" && key === "p") ||
     (currentState === "playing" && (movement || key === "tab"))
   ) {
@@ -1856,7 +2184,41 @@ function handleKeyDown(event) {
   }
 
   if (currentState === "title" && activationKey) {
-    startGame();
+    if (menuFocusIndex === 0) {
+      startGame(unlockedLevel);
+    } else {
+      openLevelMap();
+    }
+  } else if (
+    currentState === "title" &&
+    (key === "tab" || movement || key === "m")
+  ) {
+    if (key === "m") {
+      openLevelMap();
+    } else {
+      menuFocusIndex = menuFocusIndex === 0 ? 1 : 0;
+      updateCanvasAccessibilityLabel();
+    }
+  } else if (currentState === "level-select" && key === "escape") {
+    showTitle();
+  } else if (
+    currentState === "level-select" &&
+    (movement || key === "tab")
+  ) {
+    const stepBackward =
+      key === "arrowleft" ||
+      key === "arrowup" ||
+      key === "a" ||
+      key === "w" ||
+      (key === "tab" && event.shiftKey);
+    const nextLevel = selectedMapLevel + (stepBackward ? -1 : 1);
+    if (nextLevel >= 1 && nextLevel <= unlockedLevel) {
+      selectedMapLevel = nextLevel;
+      menuMessage = `Selected Level ${nextLevel}: ${LEVELS[nextLevel].name}.`;
+      updateCanvasAccessibilityLabel();
+    }
+  } else if (currentState === "level-select" && activationKey) {
+    startSelectedLevel();
   } else if (currentState === "playing") {
     if (key === "escape") {
       pauseGame();
@@ -1923,11 +2285,15 @@ window.gameEngine = Object.freeze({
   get level() {
     return currentLevel;
   },
+  get unlockedLevel() {
+    return unlockedLevel;
+  },
   start: startGame,
   pause: pauseGame,
   resume: resumeGame,
   victory() {
     transitionTo("victory");
+    unlockNextLevel();
   },
   failure() {
     transitionTo("failure");
@@ -1942,5 +2308,6 @@ canvas.addEventListener("pointerup", handlePointerUp);
 canvas.addEventListener("pointercancel", handlePointerCancel);
 const resizeObserver = new ResizeObserver(resizeCanvas);
 resizeObserver.observe(canvas);
+updateCanvasAccessibilityLabel();
 resizeCanvas();
 window.requestAnimationFrame(frame);
